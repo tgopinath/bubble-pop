@@ -106,7 +106,7 @@ func _level_map() -> void:
 func _settings() -> void:
 	var s: Node = await goto("settings")
 	var toggles := s.find_children("*", "ToggleSwitch", true, false)
-	ok(toggles.size() == 5, "five settings toggles (%d)" % toggles.size())
+	ok(toggles.size() == 6, "six settings toggles (%d)" % toggles.size())
 	var music: ToggleSwitch = toggles[0]
 	var was := bool(GameData.setting("music"))
 	_press(music)

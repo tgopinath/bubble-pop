@@ -22,6 +22,7 @@ func _ready() -> void:
 
 	var play := _section(list, "Gameplay")
 	_toggle_row(play, "vibrate", "Vibration", "vibration")
+	_toggle_row(play, "bomb", "Screen shake", "shake")
 	_toggle_row(play, "bolt", "Full aim guide", "aim_guide")
 	_toggle_row(play, "eye", "Colour-blind symbols", "colorblind")
 
@@ -56,7 +57,9 @@ func _toggle_row(parent: Control, icon: String, title: String, key: String) -> v
 	t.set_on(bool(GameData.setting(key)))
 	t.toggled_on.connect(func(on: bool) -> void:
 		GameData.set_setting(key, on)
-		Audio.apply_settings())
+		Audio.apply_settings()
+		if key == "vibration" and on:
+			GameData.vibrate(40)) # a short buzz confirms it works
 	h.add_child(t)
 	parent.add_child(h)
 

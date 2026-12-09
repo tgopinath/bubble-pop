@@ -27,13 +27,19 @@ func secs(t: float) -> void:
 ## throwaway save file so tests never touch the player's real progress.
 func detach_from_scene() -> void:
 	GameData.save_path = "user://test_save.json"
-	DirAccess.remove_absolute(GameData.save_path)
+	clear_test_save()
 	GameData.load_game()
 	var dummy := Node.new()
 	get_tree().root.add_child.call_deferred(dummy)
 	await frames(2)
 	get_tree().current_scene = dummy
 	await frames(3)
+
+
+## Removes the throwaway save and its backup/temp/corrupt siblings.
+func clear_test_save() -> void:
+	for ext in ["", GameData.TMP_EXT, GameData.BAK_EXT, GameData.CORRUPT_EXT]:
+		DirAccess.remove_absolute(GameData.save_path + ext)
 
 
 ## Navigates and waits until the fade transition has fully finished.

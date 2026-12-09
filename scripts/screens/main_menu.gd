@@ -38,6 +38,10 @@ func _ready() -> void:
 	v.add_child(UI.expand())
 	v.add_child(UI.label("v%s  ·  plays offline" % ProjectSettings.get_setting("application/config/version"), 22, UI.MUTED))
 	_refresh_badges()
+	# tell the player once if their save had to be repaired at startup
+	if GameData.load_status == "recovered" or GameData.load_status == "reset":
+		Router.toast("Save restored from backup" if GameData.load_status == "recovered" else "Save was damaged, starting fresh")
+		GameData.load_status = "ok"
 	if bool(GameData.daily_status()["can_claim"]) and not _daily_prompted:
 		_daily_prompted = true
 		await UI.wait(self, 0.7)

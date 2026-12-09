@@ -1,13 +1,22 @@
 extends Node
 ## Persistent player data (local JSON save, works fully offline).
-## Phase 1: settings, progress pointer and coins. Later phases extend it.
+## Progress, stars, coins, boosters, stats, achievements, daily streak and
+## settings, saved crash-safely (see save_game) in a versioned, checksummed format.
 
 signal coins_changed(value: int)
 signal boosters_changed
 signal achievement_unlocked(title: String)
 
 const SAVE_PATH := "user://bubblepop_save.json"
-const SAVE_VERSION := 1
+## v1: plain JSON. v2: "#BUBBLEPOP <version> <md5>" header line + JSON body,
+## save sequence numbers, backup file, screen-shake setting.
+const SAVE_VERSION := 2
+const HEADER_TAG := "#BUBBLEPOP"
+const TMP_EXT := ".tmp"
+const BAK_EXT := ".bak"
+const CORRUPT_EXT := ".corrupt"
+const MAX_COINS := 99999999
+const MAX_BOOSTERS := 999
 const MAX_LEVEL := 300
 const BOOSTER_PRICES := {"bomb": 120, "rainbow": 150, "lightning": 180, "fire": 180}
 const BOOSTER_NAMES := {"bomb": "Bombs", "rainbow": "Rainbows", "lightning": "Lightning", "fire": "Fireballs"}
@@ -50,6 +59,11 @@ const ACHIEVEMENTS := [
 
 var current_level := 1
 var save_path := SAVE_PATH
+## "new" (no save yet), "ok", "recovered" (from backup/temp) or "reset" (all copies damaged)
+var load_status := "new"
+var saves_written := 0
+## Set by changes that don't save immediately (stats during play); see flush().
+var _dirty := false
 
 
 func _ready() -> void:
@@ -64,6 +78,8 @@ func _defaults() -> Dictionary:
 	stars.fill(0)
 	return {
 		"version": SAVE_VERSION,
+		"seq": 0,
+		"created": Time.get_date_string_from_system(),
 		"unlocked": 1,
 		"stars": stars,
 		"best": {},
@@ -74,24 +90,88 @@ func _defaults() -> Dictionary:
 		"daily": {"last": "", "streak": 0},
 		"settings": {
 			"music": true, "sfx": true, "music_vol": 0.6, "sfx_vol": 0.9,
-			"vibration": true, "colorblind": false, "aim_guide": true,
+			"vibration": true, "colorblind": false, "aim_guide": true, "shake": true,
 		},
 	}
 
 
+## Load order: the main file, its backup and a leftover temp file (from a crash
+## mid-save) are all read and verified; the valid one with the highest save
+## sequence number wins. A damaged main file is kept as <save>.corrupt.
 func load_game() -> void:
 	data = _defaults()
-	if FileAccess.file_exists(save_path):
-		var f := FileAccess.open(save_path, FileAccess.READ)
-		if f:
-			var parsed: Variant = JSON.parse_string(f.get_as_text())
-			if parsed is Dictionary:
-				_merge(data, parsed)
-	var st: Array = data["stars"]
-	while st.size() < MAX_LEVEL + 1:
-		st.append(0)
-	for i in st.size():
-		st[i] = int(st[i])
+	load_status = "new"
+	var best_data: Variant = null
+	var best_seq := -1
+	var best_src := ""
+	var main_bad := false
+	for path in [save_path, save_path + BAK_EXT, save_path + TMP_EXT]:
+		if not FileAccess.file_exists(path):
+			continue
+		var parsed: Variant = read_save_file(path)
+		if parsed == null:
+			if path == save_path:
+				main_bad = true
+			continue
+		var seq := int((parsed as Dictionary).get("seq", 0))
+		if seq > best_seq:
+			best_seq = seq
+			best_data = parsed
+			best_src = path
+	if main_bad:
+		DirAccess.remove_absolute(save_path + CORRUPT_EXT)
+		DirAccess.copy_absolute(save_path, save_path + CORRUPT_EXT)
+	if best_data != null:
+		var loaded: Dictionary = best_data
+		_migrate(loaded)
+		_merge(data, loaded)
+		load_status = "ok" if best_src == save_path else "recovered"
+	elif main_bad:
+		load_status = "reset"
+	_sanitize()
+	if load_status == "recovered" or load_status == "reset":
+		push_warning("Save file missing or damaged; %s" % ("restored from " + best_src.get_file() if best_src != "" else "starting fresh"))
+		save_game() # rewrite a clean main file straight away
+
+
+## Reads and verifies one save file. Returns the data Dictionary, or null when
+## the file is missing, truncated, fails its checksum or isn't a save at all.
+## Accepts the v1 format (plain JSON, no header) for migration.
+static func read_save_file(path: String) -> Variant:
+	var text := FileAccess.get_file_as_string(path)
+	if text.is_empty():
+		return null
+	var body := text
+	if text.begins_with(HEADER_TAG):
+		var nl := text.find("\n")
+		if nl < 0:
+			return null
+		var header := text.substr(0, nl).split(" ", false)
+		body = text.substr(nl + 1)
+		if header.size() < 3 or header[2] != body.md5_text():
+			return null
+	elif not text.begins_with("{"):
+		return null
+	var json := JSON.new() # instance parse: reports failure without logging an engine error
+	if json.parse(body) != OK:
+		return null
+	return json.data if json.data is Dictionary else null
+
+
+## Upgrades older save layouts in place. Each step bumps "version" by one.
+func _migrate(d: Dictionary) -> void:
+	var v := int(d.get("version", 1))
+	if v > SAVE_VERSION:
+		push_warning("Save is from a newer version (%d); loading what we understand" % v)
+		return
+	if v < 2:
+		# v1 -> v2: checksummed envelope, save sequence numbers, creation date,
+		# screen-shake setting. Old keys keep their meaning.
+		d["seq"] = int(d.get("seq", 0))
+		if not d.has("created"):
+			d["created"] = Time.get_date_string_from_system()
+		v = 2
+	d["version"] = v
 
 
 func _merge(dst: Dictionary, src: Dictionary) -> void:
@@ -102,15 +182,131 @@ func _merge(dst: Dictionary, src: Dictionary) -> void:
 			dst[k] = src[k]
 
 
-func save_game() -> void:
-	var tmp := save_path + ".tmp"
+## Coerces every field to its expected type and range, so a hand-edited or
+## partly damaged (but checksum-valid, e.g. v1) save can never break the game.
+func _sanitize() -> void:
+	var df := _defaults()
+	data["version"] = SAVE_VERSION
+	data["seq"] = maxi(0, _as_int(data.get("seq"), 0))
+	data["created"] = str(data.get("created", df["created"]))
+	data["unlocked"] = clampi(_as_int(data.get("unlocked"), 1), 1, MAX_LEVEL)
+	data["coins"] = clampi(_as_int(data.get("coins"), 0), 0, MAX_COINS)
+	var stars: Array = df["stars"]
+	var src_stars: Variant = data.get("stars")
+	if src_stars is Array:
+		for i in mini((src_stars as Array).size(), stars.size()):
+			stars[i] = clampi(_as_int(src_stars[i], 0), 0, 3)
+	data["stars"] = stars
+	# a level with stars is beaten, so the one after it must be open
+	for i in range(MAX_LEVEL, 0, -1):
+		if int(stars[i]) > 0:
+			data["unlocked"] = maxi(int(data["unlocked"]), mini(i + 1, MAX_LEVEL))
+			break
+	data["best"] = _int_dict(data.get("best"), 0, 100000000)
+	var boosters := {}
+	var src_b: Variant = data.get("boosters")
+	for k in BOOSTER_PRICES.keys():
+		var n: Variant = src_b.get(k) if src_b is Dictionary else null
+		boosters[k] = clampi(_as_int(n, 0), 0, MAX_BOOSTERS)
+	data["boosters"] = boosters
+	data["stats"] = _int_dict(data.get("stats"), 0, 2000000000)
+	var ach := {}
+	var src_a: Variant = data.get("ach")
+	if src_a is Dictionary:
+		for k in (src_a as Dictionary).keys():
+			var st := str(src_a[k])
+			if st == "ready" or st == "claimed":
+				ach[str(k)] = st
+	data["ach"] = ach
+	var daily := {"last": "", "streak": 0}
+	var src_d: Variant = data.get("daily")
+	if src_d is Dictionary:
+		var last := str((src_d as Dictionary).get("last", ""))
+		daily["last"] = last if _valid_date(last) else ""
+		daily["streak"] = clampi(_as_int(src_d.get("streak"), 0), 0, 100000)
+	data["daily"] = daily
+	var settings: Dictionary = df["settings"]
+	var src_s: Variant = data.get("settings")
+	if src_s is Dictionary:
+		for k in settings.keys():
+			if not (src_s as Dictionary).has(k):
+				continue
+			var v: Variant = src_s[k]
+			if settings[k] is bool:
+				if v is bool:
+					settings[k] = v
+				elif v is float or v is int:
+					settings[k] = v != 0
+			elif v is float or v is int:
+				settings[k] = clampf(float(v), 0.0, 1.0)
+	data["settings"] = settings
+
+
+static func _as_int(v: Variant, fallback: int) -> int:
+	if v is int or v is float:
+		var f := float(v)
+		if is_nan(f) or is_inf(f):
+			return fallback
+		return int(clampf(f, -2147483648.0, 2147483647.0))
+	if v is String and (v as String).is_valid_int():
+		return (v as String).to_int()
+	return fallback
+
+
+static func _int_dict(v: Variant, lo: int, hi: int) -> Dictionary:
+	var out := {}
+	if v is Dictionary:
+		for k in (v as Dictionary).keys():
+			out[str(k)] = clampi(_as_int(v[k], lo), lo, hi)
+	return out
+
+
+static func _valid_date(s: String) -> bool:
+	if s.length() != 10 or s[4] != "-" or s[7] != "-":
+		return false
+	return s.substr(0, 4).is_valid_int() and s.substr(5, 2).is_valid_int() and s.substr(8, 2).is_valid_int()
+
+
+## Crash-safe save: write a checksummed temp file, flush and verify it, move
+## the current save to .bak, then rename the temp file into place. A crash at
+## any point leaves at least one complete, verifiable copy for load_game().
+func save_game() -> bool:
+	data["version"] = SAVE_VERSION
+	data["seq"] = int(data.get("seq", 0)) + 1
+	var body := JSON.stringify(data)
+	var text := "%s %d %s\n%s" % [HEADER_TAG, SAVE_VERSION, body.md5_text(), body]
+	var tmp := save_path + TMP_EXT
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
-		push_warning("Could not write save file")
-		return
-	f.store_string(JSON.stringify(data))
+		push_warning("Could not write save file (%s)" % error_string(FileAccess.get_open_error()))
+		return false
+	f.store_string(text)
+	f.flush()
+	var err := f.get_error()
 	f.close()
-	DirAccess.rename_absolute(tmp, save_path)
+	if err != OK or FileAccess.get_file_as_string(tmp) != text:
+		push_warning("Save write failed verification; keeping the previous save")
+		DirAccess.remove_absolute(tmp)
+		return false
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(save_path + BAK_EXT)
+		DirAccess.rename_absolute(save_path, save_path + BAK_EXT)
+	if DirAccess.rename_absolute(tmp, save_path) != OK:
+		# some filesystems refuse rename; copying still leaves .bak as a fallback
+		if DirAccess.copy_absolute(tmp, save_path) != OK:
+			push_warning("Could not move the save into place")
+			return false
+		DirAccess.remove_absolute(tmp)
+	saves_written += 1
+	_dirty = false
+	return true
+
+
+## Saves only if something changed since the last save (scene changes,
+## leaving a level, the app going to the background).
+func flush() -> void:
+	if _dirty:
+		save_game()
 
 
 # ---------------------------------------------------------------- settings
@@ -124,9 +320,14 @@ func set_setting(key: String, value: Variant) -> void:
 	save_game()
 
 
-func vibrate(ms: int) -> void:
-	if bool(setting("vibration")) and OS.has_feature("mobile"):
+## Haptic pulse, honouring the Vibration setting. Returns whether it fired
+## (on desktop it "fires" without a motor, so tests can check the setting).
+func vibrate(ms: int) -> bool:
+	if not bool(setting("vibration")):
+		return false
+	if OS.has_feature("mobile"):
 		Input.vibrate_handheld(ms)
+	return true
 
 
 # ---------------------------------------------------------------- progress & coins
@@ -220,12 +421,14 @@ func add_stat(key: String, n: int = 1) -> void:
 	if n == 0:
 		return
 	(data["stats"] as Dictionary)[key] = stat(key) + n
+	_dirty = true
 	_check_achievements()
 
 
 func max_stat(key: String, v: int) -> void:
 	if v > stat(key):
 		(data["stats"] as Dictionary)[key] = v
+		_dirty = true
 		_check_achievements()
 
 
@@ -276,6 +479,10 @@ func daily_status(today: String = "") -> Dictionary:
 	var last := str(d["last"])
 	var streak := int(d["streak"])
 	if last == today:
+		return {"can_claim": false, "index": posmod(streak - 1, 7), "streak": streak, "reset": false}
+	# device clock set back before the last claim (offline, no server time):
+	# wait until the date catches up instead of handing out another reward
+	if last != "" and _day_number(today) < _day_number(last):
 		return {"can_claim": false, "index": posmod(streak - 1, 7), "streak": streak, "reset": false}
 	if last != "" and _day_number(today) - _day_number(last) == 1:
 		return {"can_claim": true, "index": posmod(streak, 7), "streak": streak, "reset": false}
