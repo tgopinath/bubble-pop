@@ -15,6 +15,9 @@ var _t := 0.0
 var _recoil := 0.0
 var _load := 1.0
 var _swap := 1.0
+## Reused every frame instead of allocating new polygon arrays.
+var _quad := PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+var _strip := PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 
 
 func _process(delta: float) -> void:
@@ -62,12 +65,16 @@ func _draw() -> void:
 	var length := 98.0
 	var base_w := 27.0
 	var tip_w := 20.0
-	var quad := PackedVector2Array([back + nrm * base_w, back - nrm * base_w,
-			back + dir * length - nrm * tip_w, back + dir * length + nrm * tip_w])
-	draw_colored_polygon(quad, Color(0.62, 0.72, 1.0))
-	var strip := PackedVector2Array([back + nrm * base_w * 0.55, back + nrm * base_w * 0.15,
-			back + dir * length + nrm * tip_w * 0.15, back + dir * length + nrm * tip_w * 0.55])
-	draw_colored_polygon(strip, Color(0.9, 0.94, 1.0, 0.7))
+	_quad[0] = back + nrm * base_w
+	_quad[1] = back - nrm * base_w
+	_quad[2] = back + dir * length - nrm * tip_w
+	_quad[3] = back + dir * length + nrm * tip_w
+	draw_colored_polygon(_quad, Color(0.62, 0.72, 1.0))
+	_strip[0] = back + nrm * base_w * 0.55
+	_strip[1] = back + nrm * base_w * 0.15
+	_strip[2] = back + dir * length + nrm * tip_w * 0.15
+	_strip[3] = back + dir * length + nrm * tip_w * 0.55
+	draw_colored_polygon(_strip, Color(0.9, 0.94, 1.0, 0.7))
 	var tip := back + dir * length
 	draw_line(tip - nrm * (tip_w + 5.0), tip + nrm * (tip_w + 5.0), Color(0.36, 0.5, 1.0), 12.0)
 	# hub + loaded bubble

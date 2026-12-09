@@ -6,9 +6,17 @@ extends RefCounted
 
 const TEX := 96
 static var _cache: Dictionary = {}
+## Hot-path caches indexed by int: drawing a bubble must not build strings.
+static var _color_tex: Array[Texture2D] = []
+static var _special_tex: Array[Texture2D] = []
+## Unit-size outlines (radius 1), scaled with draw_set_transform when drawn,
+## so drawing specials never allocates point arrays.
+static var _unit: Dictionary = {}
 
 
 static func color_texture(idx: int) -> Texture2D:
+	if idx >= 0 and idx < _color_tex.size() and _color_tex[idx] != null:
+		return _color_tex[idx]
 	var key := "c%d" % idx
 	if not _cache.has(key):
 		var override_path := "res://assets/bubbles/bubble_%d.png" % idx
@@ -16,10 +24,16 @@ static func color_texture(idx: int) -> Texture2D:
 			_cache[key] = load(override_path)
 		else:
 			_cache[key] = _sphere(GC.color_of(idx), 1.0, false)
+	if idx >= 0 and idx < 64:
+		if _color_tex.size() <= idx:
+			_color_tex.resize(idx + 1)
+		_color_tex[idx] = _cache[key]
 	return _cache[key]
 
 
 static func special_texture(sp: int) -> Texture2D:
+	if sp >= 0 and sp < _special_tex.size() and _special_tex[sp] != null:
+		return _special_tex[sp]
 	var key := "s%d" % sp
 	if not _cache.has(key):
 		var tex: Texture2D
@@ -35,6 +49,10 @@ static func special_texture(sp: int) -> Texture2D:
 			_:
 				tex = _sphere(Color(0.50, 0.52, 0.58), 0.25, false)
 		_cache[key] = tex
+	if sp >= 0 and sp < 64:
+		if _special_tex.size() <= sp:
+			_special_tex.resize(sp + 1)
+		_special_tex[sp] = _cache[key]
 	return _cache[key]
 
 
@@ -135,14 +153,14 @@ static func draw_bubble(ci: CanvasItem, pos: Vector2, radius: float, color_idx: 
 				ci.draw_circle(pos + Vector2(17, -35) * s, 3.2 * s * fl, Color(1, 1, 0.75, alpha))
 		GC.Sp.LIGHTNING:
 			var bs := radius * (0.52 if color_idx >= 0 else 0.72)
-			fill_poly(ci, bolt_points(bs), pos + Vector2(1.5, 2) * s, Color(0, 0, 0, 0.3 * alpha))
-			fill_poly(ci, bolt_points(bs), pos, Color(1, 0.97, 0.6, alpha))
+			unit_poly(ci, "bolt", pos + Vector2(1.5, 2) * s, bs, Color(0, 0, 0, 0.3 * alpha))
+			unit_poly(ci, "bolt", pos, bs, Color(1, 0.97, 0.6, alpha))
 		GC.Sp.FIRE:
-			fill_poly(ci, flame_points(radius * 0.74), pos + Vector2(0, 2) * s, Color(1, 0.82, 0.2, alpha))
-			fill_poly(ci, flame_points(radius * 0.40), pos + Vector2(0, 9) * s, Color(1, 1, 0.85, alpha))
+			unit_poly(ci, "flame", pos + Vector2(0, 2) * s, radius * 0.74, Color(1, 0.82, 0.2, alpha))
+			unit_poly(ci, "flame", pos + Vector2(0, 9) * s, radius * 0.40, Color(1, 1, 0.85, alpha))
 		GC.Sp.RAINBOW:
 			if color_idx < 0:
-				fill_poly(ci, star_points(radius * 0.38, radius * 0.17), pos, Color(1, 1, 1, 0.9 * alpha))
+				unit_poly(ci, "star", pos, radius * 0.38, Color(1, 1, 1, 0.9 * alpha))
 		GC.Sp.STONE:
 			var cc := Color(0.2, 0.21, 0.26, 0.8 * alpha)
 			ci.draw_polyline(PackedVector2Array([pos + Vector2(-14, -16) * s, pos + Vector2(-4, -4) * s,
@@ -150,10 +168,27 @@ static func draw_bubble(ci: CanvasItem, pos: Vector2, radius: float, color_idx: 
 			ci.draw_polyline(PackedVector2Array([pos + Vector2(-4, -4) * s, pos + Vector2(10, -2) * s,
 					pos + Vector2(16, 8) * s]), cc, 2.0 * s)
 	if star:
-		fill_poly(ci, star_points(radius * 0.50, radius * 0.22), pos + Vector2(0, 2) * s, Color(0.4, 0.25, 0.0, 0.55 * alpha))
-		fill_poly(ci, star_points(radius * 0.45, radius * 0.20), pos, Color(1, 0.86, 0.25, alpha))
+		unit_poly(ci, "star", pos + Vector2(0, 2) * s, radius * 0.50, Color(0.4, 0.25, 0.0, 0.55 * alpha))
+		unit_poly(ci, "star", pos, radius * 0.45, Color(1, 0.86, 0.25, alpha))
 	if glyph and color_idx >= 0 and sp == GC.Sp.NONE and not star:
 		_glyph(ci, color_idx, pos, radius * 0.30, Color(1, 1, 1, 0.85 * alpha))
+
+
+## Draws a cached unit outline ("star", "bolt", "flame") scaled to `scale`.
+static func unit_poly(ci: CanvasItem, shape: String, pos: Vector2, scale: float, col: Color) -> void:
+	var pts: Variant = _unit.get(shape)
+	if pts == null:
+		match shape:
+			"bolt":
+				pts = bolt_points(1.0)
+			"flame":
+				pts = flame_points(1.0)
+			_:
+				pts = star_points(1.0, 0.44)
+		_unit[shape] = pts
+	ci.draw_set_transform(pos, 0.0, Vector2(scale, scale))
+	ci.draw_colored_polygon(pts, col)
+	ci.draw_set_transform(Vector2.ZERO)
 
 
 static func fill_poly(ci: CanvasItem, pts: PackedVector2Array, offset: Vector2, col: Color) -> void:

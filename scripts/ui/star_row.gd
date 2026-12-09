@@ -20,6 +20,8 @@ func _process(delta: float) -> void:
 				Audio.play("star", 1.0 + i * 0.12)
 			_shown[i] = minf(1.0, _shown[i] + delta * 5.0)
 	queue_redraw()
+	if _t > 0.35 + 3 * 0.32 + 0.4:
+		set_process(false) # all stars settled: stop redrawing
 
 
 func _draw() -> void:
@@ -27,10 +29,10 @@ func _draw() -> void:
 		var big := i == 1
 		var c := Vector2(size.x * 0.5 + (i - 1) * 118.0, 70.0 - (14.0 if big else 0.0))
 		var r := 52.0 if big else 42.0
-		BubbleArt.fill_poly(self, BubbleArt.star_points(r, r * 0.45), c + Vector2(0, 4), Color(0, 0, 0, 0.35))
-		BubbleArt.fill_poly(self, BubbleArt.star_points(r, r * 0.45), c, Color(1, 1, 1, 0.12))
+		BubbleArt.unit_poly(self, "star", c + Vector2(0, 4), r, Color(0, 0, 0, 0.35))
+		BubbleArt.unit_poly(self, "star", c, r, Color(1, 1, 1, 0.12))
 		var k := _shown[i]
 		if k > 0.0:
 			var sc := k * (1.0 + 0.35 * sin(k * PI))
-			BubbleArt.fill_poly(self, BubbleArt.star_points(r * sc, r * 0.45 * sc), c, UI.GOLD)
-			BubbleArt.fill_poly(self, BubbleArt.star_points(r * sc * 0.45, r * 0.2 * sc), c - Vector2(r * 0.18, r * 0.2) * sc, Color(1, 1, 0.85, 0.6))
+			BubbleArt.unit_poly(self, "star", c, r * sc, UI.GOLD)
+			BubbleArt.unit_poly(self, "star", c - Vector2(r * 0.18, r * 0.2) * sc, r * sc * 0.45, Color(1, 1, 0.85, 0.6))

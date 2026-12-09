@@ -29,8 +29,10 @@ class MovesBadge extends Control:
 
 	func _process(delta: float) -> void:
 		_t += delta
-		_pop = move_toward(_pop, 0.0, delta * 4.0)
-		queue_redraw()
+		# redraw only while animating (pop after a move, or the low-moves pulse)
+		if _pop > 0.0 or moves <= 5:
+			_pop = move_toward(_pop, 0.0, delta * 4.0)
+			queue_redraw()
 
 	func _draw() -> void:
 		var low := moves <= 5
@@ -79,8 +81,8 @@ class StarBar extends Control:
 			var x := size.x * float(t) / maxv
 			var lit := score >= int(t)
 			var col := UI.GOLD if lit else Color(1, 1, 1, 0.35)
-			BubbleArt.fill_poly(self, BubbleArt.star_points(15.0, 7.0), Vector2(x, size.y * 0.5 + 1.0), Color(0, 0, 0, 0.4))
-			BubbleArt.fill_poly(self, BubbleArt.star_points(14.0, 6.0), Vector2(x, size.y * 0.5), col)
+			BubbleArt.unit_poly(self, "star", Vector2(x, size.y * 0.5 + 1.0), 15.0, Color(0, 0, 0, 0.4))
+			BubbleArt.unit_poly(self, "star", Vector2(x, size.y * 0.5), 14.0, col)
 		var f := UI.font()
 		var txt := str(score)
 		var tp := Vector2(14.0, size.y * 0.5 + 8.0)

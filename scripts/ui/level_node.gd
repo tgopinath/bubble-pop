@@ -72,4 +72,4 @@ func _draw() -> void:
 	for i in 3:
 		var sp := Vector2(c.x + (i - 1) * 30.0, 124.0 - (5.0 if i == 1 else 0.0))
 		var col := UI.GOLD if i < stars else Color(1, 1, 1, 0.14)
-		BubbleArt.fill_poly(self, BubbleArt.star_points(13.0, 6.0), sp, col)
+		BubbleArt.unit_poly(self, "star", sp, 13.0, col)
