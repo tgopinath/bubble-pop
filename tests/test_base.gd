@@ -55,4 +55,7 @@ func goto(key: String) -> Node:
 func finish() -> void:
 	print("RESULT: %s (%d passed, %d failed)" % ["OK" if fails == 0 else "FAILED", passes, fails])
 	get_tree().paused = false
+	# let the audio thread drop finished playbacks before shutting down
+	Audio.stop_all()
+	await get_tree().create_timer(0.3).timeout
 	get_tree().quit(1 if fails > 0 else 0)

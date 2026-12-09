@@ -218,6 +218,14 @@ func wait_for_music() -> void:
 	_tasks.clear()
 
 
+## Stops every sound and the music (used before quitting).
+func stop_all() -> void:
+	_want_track = ""
+	_update_music()
+	for p in _players:
+		p.stop()
+
+
 func _exit_tree() -> void:
 	wait_for_music()
 	# release playing streams before the audio server shuts down (avoids
