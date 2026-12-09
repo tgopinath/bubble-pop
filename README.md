@@ -15,7 +15,7 @@ A premium bubble shooter for Android, built with **Godot 4.7** and **GDScript** 
 | 7 | Save/load and offline | ✅ Done, tested |
 | 8 | Monetization integration points | ⛔ Skipped — no ads |
 | 9 | Performance (pooling, budget devices) | ✅ Done, tested |
-| 10 | Testing and Android APK | ✅ Tests done (8 suites pass headlessly) · ⏳ APK export not done yet |
+| 10 | Testing and Android APK | ✅ Done — signed release APK (v1.1.0) |
 
 There are **no ads** of any kind: no ad SDKs, ad slots or placeholders. Coins are earned only by playing (level wins, achievements, daily rewards) and spent in the in-game shop.
 
