@@ -1,0 +1,85 @@
+extends Control
+## Main menu: logo, Play, and the hub of secondary screens.
+
+static var _daily_prompted := false
+
+var _daily_dot: BadgeDot
+var _ach_dot: BadgeDot
+var _interacted := false
+
+
+func _ready() -> void:
+	var v := UI.screen(self)
+	var top := HBoxContainer.new()
+	top.add_child(UI.expand())
+	top.add_child(CoinPill.new())
+	v.add_child(top)
+	var logo := BubbleLogo.new()
+	logo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(logo)
+	v.add_child(UI.expand())
+
+	var play := UI.button("PLAY", UI.GREEN, Vector2(440, 124), 54, "play")
+	play.pulse = true
+	play.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	play.pressed.connect(func() -> void: Router.go("levels"))
+	v.add_child(play)
+	v.add_child(UI.label("Level %d  ·  %d stars" % [GameData.unlocked(), GameData.total_stars()], 28, UI.MUTED))
+	v.add_child(UI.vspace(26))
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 22)
+	v.add_child(row)
+	_daily_dot = _item(row, "gift", "Daily", UI.PINK, "daily")
+	_item(row, "cart", "Shop", UI.AMBER, "shop")
+	_ach_dot = _item(row, "trophy", "Awards", UI.PURPLE, "achievements")
+	_item(row, "gear", "Settings", UI.BLUE, "settings")
+	v.add_child(UI.expand())
+	v.add_child(UI.label("v%s  ·  plays offline" % ProjectSettings.get_setting("application/config/version"), 22, UI.MUTED))
+	_refresh_badges()
+	if bool(GameData.daily_status()["can_claim"]) and not _daily_prompted:
+		_daily_prompted = true
+		await UI.wait(self, 0.7)
+		if not _interacted and Router.modal_stack.is_empty() and not Router.is_busy():
+			_daily_prompt()
+
+
+func _item(row: HBoxContainer, icon: String, title: String, col: Color, key: String) -> BadgeDot:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	var b := UI.icon_button(icon, col, 104.0)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(func() -> void: Router.go(key))
+	v.add_child(b)
+	v.add_child(UI.label(title, 24, UI.TEXT))
+	var dot := BadgeDot.new()
+	dot.position = Vector2(74, -4)
+	b.add_child(dot)
+	row.add_child(v)
+	return dot
+
+
+func _refresh_badges() -> void:
+	_daily_dot.count = 1 if bool(GameData.daily_status()["can_claim"]) else 0
+	_ach_dot.count = GameData.claimable_achievements()
+
+
+func _daily_prompt() -> void:
+	var m := Modal.open(self, "Daily Reward Ready!")
+	var ic := Icon.make("gift", 120)
+	ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	m.box.add_child(ic)
+	var day := int(GameData.daily_status()["index"]) + 1
+	m.add_text("Day %d of your streak is waiting." % day, 28, UI.MUTED)
+	m.add_button("Collect", UI.PINK, func() -> void: Router.go("daily"), "gift")
+	m.add_button("Later", UI.GREY, m.close)
+
+
+func on_back() -> void:
+	_interacted = true
+	var m := Modal.open(self, "Leave Bubble Pop?")
+	m.add_text("Your progress is saved on this device.", 28, UI.MUTED)
+	var row := m.add_row()
+	m.add_row_button(row, "Stay", UI.GREEN, m.close)
+	m.add_row_button(row, "Quit", UI.RED, func() -> void: get_tree().quit())
