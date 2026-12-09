@@ -11,11 +11,13 @@ A premium bubble shooter for Android, built with **Godot 4.7** and **GDScript** 
 | 3 | Physics and interactions (specials, chain reactions, obstacles, boosters) | ✅ Done, tested |
 | 4 | UI/UX screens (levels, settings, shop, daily, achievements) | ✅ Done, tested |
 | 5 | 300 generated levels and progression | ✅ Done, tested |
-| 6 | Audio and visual effects | ⏳ Next |
-| 7 | Save/load and offline | — |
-| 8 | Monetization integration points | — |
-| 9 | Performance (pooling, budget devices) | — |
-| 10 | Testing and Android APK | — |
+| 6 | Audio and visual effects | ✅ Done, tested |
+| 7 | Save/load and offline | ✅ Done, tested |
+| 8 | Monetization integration points | ⛔ Skipped — no ads |
+| 9 | Performance (pooling, budget devices) | ✅ Done, tested |
+| 10 | Testing and Android APK | ✅ Tests done (8 suites pass headlessly) · ⏳ APK export not done yet |
+
+There are **no ads** of any kind: no ad SDKs, ad slots or placeholders. Coins are earned only by playing (level wins, achievements, daily rewards) and spent in the in-game shop.
 
 ## Run it
 
@@ -33,7 +35,12 @@ godot --headless --path . res://tests/phase2_test.tscn
 godot --headless --path . res://tests/phase3_test.tscn
 godot --headless --path . res://tests/phase4_test.tscn
 godot --headless --path . res://tests/phase5_test.tscn
+godot --headless --path . res://tests/phase6_test.tscn
+godot --headless --path . res://tests/phase7_test.tscn
+godot --headless --path . res://tests/phase9_test.tscn
 ```
+
+Or all of them: `for t in 1 2 3 4 5 6 7 9; do godot --headless --path . res://tests/phase${t}_test.tscn || echo "phase $t FAILED"; done`
 
 The exit code is 0 when every check passes. Tests use a throwaway save (`user://test_save.json`), never your real progress.
 
@@ -44,6 +51,12 @@ The exit code is 0 when every check passes. Tests use a throwaway save (`user://
 * **Phase 4** (52 checks): the bundled font, navigation to and back from every screen (including returning to the map that opened the shop). Level map: 300 nodes, locks, current level, tap vs drag-to-scroll, preview card, Play. Settings: toggles switch the audio buses, sliders, reset keeps settings. Shop purchases and the can't-afford dialog. Daily streak date logic (same day, next day, missed day, 7-day loop across a month boundary) and the daily screen. Achievement unlock, claim and no double claim. Results star row and the pause sound toggle.
 
 * **Phase 5** (17 checks): every one of the 300 levels is valid (inside the grid, nothing hanging loose at the start, at least 12 coloured bubbles, at most 10 rows, moves in range, star thresholds rising, a reachable goal, room for both barriers). All 12 formations and 4 goal types appear, there's a boss every 10th level, every budget covers its playtested need, and the move margin tightens world by world. Score, collect and free-the-stars goals each win in the real game.
+
+* **Phase 6** (40 checks): all 18 sound effects exist and aren't clipped, the win/lose jingles. Music: both tracks render, loop over the whole track, are deterministic, are cached in `user://`, loop seamlessly and have headroom; menu screens play the menu track and gameplay the game track, with one player left after the crossfade. The Music, Sound, Vibration and Screen shake settings each switch their feature off and on. In a live level: pops burst sparks and play pops, a second match in a row shows the combo callout and the score popup, effects end and the effects layer goes back to sleep, a bomb explodes and shakes the screen (capped, settles, off when the setting is off), lightning draws its beam, wall bounces and drops play their sounds, a win rains confetti with the jingle, a loss plays the lose sound and flashes.
+
+* **Phase 7** (52 checks): the versioned, checksummed file format. A full round trip of progress, stars, best scores, coins, boosters, settings, daily streak, achievements and stats. No temp file left, backup kept, sequence numbers. Recovery from a garbage, truncated, hand-edited or empty save, and from every copy damaged. Crashes mid-save (before the rename, between the renames, a half-written temp file). v1 → v2 migration, a save from a newer version, sanitising out-of-range or wrongly typed values. Daily rewards offline, including a clock set back. A settings toggle saved to disk.
+
+* **Phase 9** (17 checks): GL Compatibility and ETC2/ASTC. The bubble pool is reused across reloads, drops and shots. The particle pool is capped and never adds nodes, and a full pool updates within a frame. Board bubbles, the board and the effects layer stop processing when idle. Aiming for 120 frames creates no objects. Effects scale down after sustained slow frames. Node count stays flat across level restarts, and on the level map only the current one of 300 nodes animates.
 
 To see every menu screen with sample progress: `godot --path . res://tests/screens_tour.tscn -- screen=shop` (or `menu`, `levels`, `daily`, `achievements`, `settings`, `preview`).
 
@@ -57,10 +70,11 @@ godot --path . res://tests/visual_tour.tscn --write-movie /tmp/tour.png --fixed-
 
 ```
 autoload/            Global singletons (project.godot → Autoload)
-  game_data.gd       Local JSON save (user://bubblepop_save.json), settings, coins, progress
-  audio.gd           Music/SFX buses, pooled players, procedural sound synthesis
+  game_data.gd       Crash-safe versioned save (user://bubblepop_save.json), settings, coins, progress
+  audio.gd           Music/SFX buses, pooled players, procedural SFX, music crossfade + cache
   router.gd          Scene changes with fades, Android back button, modal stack, toasts
 scenes/              Thin .tscn files; each attaches one screen script
+scripts/audio/       music_synth.gd: original music composed and rendered in code (worker thread)
 scripts/game/        Gameplay
   gc.gd              Constants + offset hex-grid maths (neighbours, cell positions)
   bubble_art.gd      Procedural glossy bubble textures + special overlays
@@ -70,6 +84,7 @@ scripts/game/        Gameplay
   game_hud.gd        Moves badge, score/star bar, objective, swap hotspot, booster bar
   blocker.gd         Moving barrier obstacle (circle-vs-rect deflection)
   level_gen.gd       Deterministic level generator
+  fx.gd              Pooled effects: sparks, confetti, shockwaves, lightning beam, flash, score popups, combo banner
   game.gd            Gameplay state machine: aim → fly → resolve → win/lose
 scripts/ui/          Reusable UI kit: UI factory, AnimButton, Icon, Modal, NavyBackground, BubbleLogo,
                      StarRow, ToggleSwitch, CoinPill, LevelNode, BadgeDot
@@ -126,7 +141,7 @@ Tap one to load it in place of your current shot (the current shot moves to "nex
 | Shop | Buy each power bubble, or a Power Pack of one of each, with coins |
 | Daily rewards | 7-day streak calendar; missing a day restarts it; countdown to the next reward |
 | Achievements | 15 goals with progress bars and coin rewards |
-| Settings | Music and sound toggles with volume, vibration, full aim guide, colour-blind symbols, reset progress, about and credits |
+| Settings | Music and sound toggles with volume, vibration, screen shake, full aim guide, colour-blind symbols, reset progress, about and credits |
 
 ## Levels and difficulty
 
@@ -152,6 +167,32 @@ All 300 levels come from `LevelGen.generate(n)`, which is deterministic: level 5
 * **Measured result** (bot makes a mistake 30% of the time, never uses boosters): worlds 1–4 win 87–95%. The move margin over the measured need tightens from 2.4× in world 1 to 1.3× in world 10. Every level's budget covers its playtested need, and the hardest level needs 63 shots.
 * **Balance check:** `godot --headless --path . res://tests/balance_sim.tscn -- runs=2 step=5` reports win rate, moves used and star rates per world.
 
+## Sound and effects
+
+* **Sound effects** (all synthesised): shoot, land, pop (pitch rises along a chain), drop, wall bounce, barrier bump, combo (pitch rises with the combo), bomb, lightning, fireball, swap, power-up, ceiling rumble, coin, star, win jingle, lose phrase.
+* **Music**: two original loops, a calm one for the menus and a livelier one for gameplay, composed in code (pad, bass, marimba arpeggio, bell melody, soft drums). They're rendered on a worker thread the first time, cached as raw PCM in `user://audio_cache/`, and crossfade when you move between menus and levels. The music ducks under the win and lose jingles.
+* **Settings are respected**: Sound off mutes the SFX bus and skips playback. Music off mutes the Music bus and stops the player, so it does no mixing work. The sliders set the bus volumes. Vibration off disables every haptic (pops, bombs, lightning, ceiling drops, wins, losses). Screen shake off keeps the board still.
+* **Visual feedback**: coloured spark bursts on every pop, splashes as dropped bubbles fall away, sparks on wall and barrier bounces, a landing ring, bomb shockwaves with debris and a flash, a lightning beam across the row, a fireball ember trail, floating score numbers, "Combo x3!" and "Avalanche!" callouts, confetti on a win and a red flash on a loss. Screen shake is capped, so stacked explosions never throw the board around.
+
+## Save data (works fully offline)
+
+* **What's saved**: unlocked level, stars and best score per level, coins, boosters, stats, achievements (ready/claimed), the daily-reward streak and every setting.
+* **Format (v2)**: a header line `#BUBBLEPOP <version> <md5 of body>` followed by the JSON body. The checksum catches truncated, damaged or hand-edited files.
+* **Crash-safe writes**: the game writes `…json.tmp`, flushes it and reads it back to verify it. It then moves the current save to `…json.bak` and renames the temp file into place. A crash at any point leaves at least one complete copy.
+* **Recovery**: at startup the main file, the backup and any leftover temp file are all verified, and the valid copy with the highest save sequence number wins. A damaged main file is kept as `…json.corrupt`, and the menu tells you the save was restored. If every copy is unreadable the game starts fresh instead of crashing.
+* **Versioning**: `SAVE_VERSION` plus step-by-step migrations (`_migrate`). v1 saves (plain JSON) load and are rewritten as v2. Saves from a newer version load what they can. Every value is type-checked and clamped (`_sanitize`) after loading.
+* **When it saves**: immediately on anything that matters (wins, coins, boosters, settings, daily claims, achievements). Stats are batched during play and flushed on every scene change, on a loss and when the app goes to the background (Android may kill a backgrounded app without warning).
+* **Daily rewards offline** use the device date. Setting the clock back before your last claim doesn't give an extra reward. You wait until the date catches up.
+
+## Performance (budget Android devices)
+
+* **GL Compatibility** renderer on every platform, ETC2/ASTC textures.
+* **Pooling**: bubble nodes are created once per level and recycled for shots, pops and drops. All effects live in one node with fixed-size packed arrays: up to 360 particles, 8 rings, 4 beams, 8 pooled score labels and a banner. They're drawn with one shared texture so they batch. When the pool is full, extra sparks are skipped instead of allocated.
+* **No per-frame allocations** in the hot paths: bubble textures are looked up by index (no string keys), special-bubble shapes and stars are cached unit polygons drawn through a transform, and the launcher reuses its polygon arrays. The Phase 9 test checks that 120 frames of aiming create no objects.
+* **Idle nodes sleep**: board bubbles never process (only a loaded bomb's fuse does), and the board processes only while bubbles fall. The effects layer stops as soon as the last effect ends, and on the level map only the current level node animates. The star row and moves badge stop redrawing once settled.
+* **Adaptive effects**: if frames run slower than ~48 fps for two seconds, particle counts halve for the rest of the level. Gameplay isn't affected.
+* **Audio**: 12 pooled SFX players with per-sound rate limiting. Music renders off the main thread and is cached after the first launch.
+
 ## Art and audio
 
 All bubble art, icons, the logo and the sounds are **generated in code** and original to this project. There are no third-party assets. You can replace any of them by dropping in files. The game uses them automatically:
@@ -159,7 +200,8 @@ All bubble art, icons, the logo and the sounds are **generated in code** and ori
 | Drop a file here | Replaces |
 |---|---|
 | `assets/bubbles/bubble_0.png` … `bubble_5.png` | bubble sprite for that colour (square PNG, transparent corners) |
-| `assets/audio/<name>.ogg` or `.wav` | sound `<name>` (e.g. `click`, `pop`, `shoot`) |
+| `assets/audio/<name>.ogg` or `.wav` | sound `<name>` (e.g. `click`, `pop`, `shoot`, `drop`, `bounce`, `combo`, `win`, `lose`) |
+| `assets/audio/music_menu.ogg`, `music_game.ogg` | the menu or gameplay music loop |
 | `assets/fonts/main.ttf` | UI font (currently Fredoka, see LICENSES.md) |
 
 Free sources that fit: [Kenney](https://kenney.nl/assets) (CC0), [OpenGameArt](https://opengameart.org) and [Freesound](https://freesound.org). Check each file's licence and record it in `LICENSES.md`.
