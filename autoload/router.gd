@@ -48,6 +48,7 @@ func go(key: String) -> void:
 	if _busy or not SCENES.has(key):
 		return
 	_busy = true
+	GameData.flush()
 	if HUBS.has(current_key):
 		_hub = current_key
 	current_key = key
@@ -58,6 +59,7 @@ func go(key: String) -> void:
 	await tw.finished
 	get_tree().paused = false
 	get_tree().change_scene_to_file(SCENES[key])
+	Audio.play_music(music_for(key))
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var tw2 := create_tween()
@@ -65,6 +67,13 @@ func go(key: String) -> void:
 	await tw2.finished
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_busy = false
+
+
+## Background track for a screen: gameplay has its own, the splash is silent.
+static func music_for(key: String) -> String:
+	if key == "game":
+		return "game"
+	return "" if key == "splash" else "menu"
 
 
 ## Returns to whichever hub (menu or level map) opened this screen.
@@ -119,11 +128,15 @@ func _notification(what: int) -> void:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
 			handle_back()
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT:
-			GameData.save_game()
+			# Android may kill a backgrounded app without warning: always write
+			if what == NOTIFICATION_APPLICATION_PAUSED:
+				GameData.save_game()
+			else:
+				GameData.flush()
 			if not is_inside_tree():
 				return
 			var s := get_tree().current_scene
 			if s and s.has_method("on_app_paused"):
 				s.on_app_paused()
 		NOTIFICATION_WM_CLOSE_REQUEST:
-			GameData.save_game()
+			GameData.flush()

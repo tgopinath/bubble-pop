@@ -22,6 +22,7 @@ var board: Board
 var shooter: Shooter
 var hud: GameHUD
 var overlay: CanvasLayer
+var fx: FX
 
 var queue: Array[Dictionary] = []
 var moves := 0
@@ -42,6 +43,8 @@ var proj_bounced := false
 var aim_dir := Vector2.UP
 var aiming := false
 var shake := 0.0
+const SHAKE_MAX := 26.0
+var _slow_time := 0.0 # seconds spent below the frame budget (adaptive effects)
 var rng := RandomNumberGenerator.new()
 var launcher := Vector2.ZERO
 var danger_y := 0.0
@@ -81,6 +84,9 @@ func _build() -> void:
 	shooter.position = launcher
 	shooter.glyph = bool(GameData.setting("colorblind"))
 	world.add_child(shooter)
+	fx = FX.new()
+	world.add_child(fx)
+	fx.setup(vw, vh, board.origin_x, board.origin_x + board.width)
 
 	var hud_layer := CanvasLayer.new()
 	hud_layer.layer = 5
@@ -169,7 +175,7 @@ func swap() -> void:
 	queue[1] = t
 	_sync_shooter()
 	shooter.swapped()
-	Audio.play("click", 1.3)
+	Audio.play("swap")
 
 
 # ---------------------------------------------------------------- input & aiming
@@ -265,11 +271,37 @@ func _fire() -> void:
 func _process(delta: float) -> void:
 	if state == St.FLY and proj:
 		_step_projectile(delta)
+		if proj and proj.sp == GC.Sp.FIRE:
+			fx.ember(proj.position, Color(1.0, 0.55, 0.15))
+	_update_shake(delta)
+	_adapt_quality(delta)
+
+
+## Screen shake: every impact adds to `shake`, which decays quickly and is
+## capped so stacked explosions never throw the board around. Off when the
+## Screen shake setting is off.
+func _update_shake(delta: float) -> void:
+	if shake > 0.0 and not bool(GameData.setting("shake")):
+		shake = 0.0
+	shake = minf(shake, SHAKE_MAX)
 	if shake > 0.0:
 		shake = move_toward(shake, 0.0, delta * 45.0)
 		world.position = Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * shake
 	elif world.position != Vector2.ZERO:
 		world.position = Vector2.ZERO
+
+
+## Budget devices: if frames take noticeably longer than 1/60 s for a couple
+## of seconds, halve the particle counts (the gameplay itself is unaffected).
+func _adapt_quality(delta: float) -> void:
+	if fx.quality < 1.0 or fx.is_idle():
+		return
+	if delta > 1.0 / 48.0:
+		_slow_time += delta
+		if _slow_time > 2.0:
+			fx.quality = 0.5
+	else:
+		_slow_time = maxf(0.0, _slow_time - delta * 0.5)
 
 
 func _step_projectile(delta: float) -> void:
@@ -281,17 +313,18 @@ func _step_projectile(delta: float) -> void:
 		if p.x < left_wall:
 			p.x = left_wall + (left_wall - p.x)
 			proj_dir.x = absf(proj_dir.x)
-			_wall_bounce()
+			_wall_bounce(Vector2(left_wall - GC.R, p.y))
 		elif p.x > right_wall:
 			p.x = right_wall - (p.x - right_wall)
 			proj_dir.x = -absf(proj_dir.x)
-			_wall_bounce()
+			_wall_bounce(Vector2(right_wall + GC.R, p.y))
 		for bl in blockers:
 			var n := bl.collide(p, GC.R * 0.85)
 			if n != Vector2.ZERO and proj_dir.dot(n) < 0.0:
 				proj_dir = proj_dir.bounce(n).normalized()
 				p += n * 4.0
 				bl.flash()
+				fx.burst(p - n * GC.R * 0.8, Color(0.8, 0.85, 1.0), 4, 160.0)
 				Audio.play("bump", 0.8)
 		proj.position = p
 		if p.y > launcher.y + 90.0:
@@ -303,9 +336,10 @@ func _step_projectile(delta: float) -> void:
 			return
 
 
-func _wall_bounce() -> void:
+func _wall_bounce(at: Vector2) -> void:
 	proj_bounced = true
-	Audio.play("bump", 1.3, -6.0)
+	fx.burst(at, Color(0.75, 0.85, 1.0), 4, 150.0)
+	Audio.play("bounce", rng.randf_range(0.95, 1.1), -3.0)
 
 
 func _projectile_lost() -> void:
@@ -334,6 +368,7 @@ func _land(hit: Vector2i) -> void:
 	var b := board.add_bubble(cell, c, sp, false)
 	b.position = p
 	b.new_tween().tween_property(b, "position", board.cell_pos(cell), 0.07)
+	fx.ring(board.cell_pos(cell), GC.D * 0.95, Color(1, 1, 1, 0.45), 0.25)
 	Audio.play("hit")
 	_nudge_neighbors(cell)
 	_resolve(cell, b)
@@ -395,6 +430,7 @@ func _resolve_fire(hit: Vector2i, p: Vector2) -> void:
 		else:
 			destroy[hit] = true
 	shake += 5.0
+	fx.explosion(p, 0.6)
 	Audio.play("fire")
 	_apply_destruction(destroy, p)
 
@@ -430,14 +466,16 @@ func _expand_chain(destroy: Dictionary) -> int:
 	return depth
 
 
-func _bomb_fx(_p: Vector2, power: float) -> void:
+func _bomb_fx(p: Vector2, power: float) -> void:
 	shake += 9.0 * power
+	fx.explosion(p, power)
 	Audio.play("bomb")
 	GameData.vibrate(60)
 
 
-func _lightning_fx(_row: int) -> void:
+func _lightning_fx(row: int) -> void:
 	shake += 6.0
+	fx.beam(board.cell_pos(Vector2i(0, row)).y)
 	Audio.play("zap")
 	GameData.vibrate(40)
 
@@ -481,10 +519,41 @@ func _apply_destruction(destroy: Dictionary, origin: Vector2) -> void:
 		GameData.add_stat("bank_shots", 1)
 	if dropped >= 6:
 		shake += 6.0
+	_celebrate(origin, gained, mult, dropped)
 	GameData.vibrate(20 if popped < 8 else 45)
 	_update_hud()
 	await UI.wait(self, 0.32 + minf(cells.size() * 0.02, 0.35))
 	_finish_turn()
+
+
+## Score popup, combo callout and other feedback for one resolved shot.
+func _celebrate(origin: Vector2, gained: int, mult: int, dropped: int) -> void:
+	fx.float_text(origin + Vector2(0, -20), "+%d" % gained, UI.GOLD if mult > 1 else Color.WHITE, 30 + mini(mult, 5) * 4)
+	if dropped >= 10:
+		fx.banner("Avalanche!", Color(0.55, 0.9, 1.0))
+		fx.ring(origin, GC.D * 3.0, Color(0.55, 0.9, 1.0), 0.5)
+		Audio.play("combo", 0.8)
+	elif combo >= 2:
+		fx.banner("Combo x%d!" % mult)
+		Audio.play("combo", 1.0 + mini(combo - 2, 6) * 0.07)
+		GameData.vibrate(25)
+	if proj_bounced:
+		fx.float_text(origin + Vector2(0, 30), "Bank shot +50", Color(0.6, 0.85, 1.0), 26)
+
+
+func _fx_color(b: Bubble) -> Color:
+	if b.color_idx >= 0:
+		return GC.color_of(b.color_idx)
+	match b.sp:
+		GC.Sp.BOMB:
+			return Color(1.0, 0.6, 0.25)
+		GC.Sp.LIGHTNING:
+			return Color(0.6, 0.8, 1.0)
+		GC.Sp.FIRE:
+			return Color(1.0, 0.5, 0.15)
+		GC.Sp.STONE:
+			return Color(0.6, 0.62, 0.68)
+	return Color.WHITE
 
 
 ## Objective bookkeeping for every bubble that leaves the board.
@@ -498,6 +567,7 @@ func _animate_pop(b: Bubble, delay: float, i: int) -> void:
 	if delay > 0.0:
 		tw.tween_interval(delay)
 	tw.tween_callback(func() -> void:
+		fx.burst(b.position, _fx_color(b), 6 if i < 12 else 3)
 		if i < 4 or i % 2 == 0:
 			Audio.play("pop", 0.9 + minf(i * 0.04, 0.8)))
 	tw.tween_property(b, "scale", Vector2(1.28, 1.28), 0.05)
@@ -505,8 +575,9 @@ func _animate_pop(b: Bubble, delay: float, i: int) -> void:
 	tw.tween_callback(board.release.bind(b))
 
 
-func _on_fell_out(_pos: Vector2, _color_idx: int) -> void:
-	Audio.play("pop", 0.65, -8.0)
+func _on_fell_out(pos: Vector2, color_idx: int) -> void:
+	fx.splash(Vector2(pos.x, minf(pos.y, vh - 160.0)), GC.color_of(color_idx))
+	Audio.play("drop", rng.randf_range(0.9, 1.15), -4.0)
 
 
 func _finish_turn() -> void:
@@ -518,7 +589,8 @@ func _finish_turn() -> void:
 			drop_counter = drop_every
 			board.lower()
 			shake += 5.0
-			Audio.play("hit", 0.6)
+			Audio.play("rumble")
+			GameData.vibrate(30)
 	_validate_queue()
 	_refill_queue()
 	_sync_shooter()
@@ -597,7 +669,8 @@ func use_booster(kind: String) -> bool:
 	queue.insert(0, {"c": -1, "sp": BOOSTER_SP[kind]})
 	_sync_shooter()
 	shooter.swapped()
-	Audio.play("click", 1.6)
+	fx.burst(launcher, Color(1.0, 0.9, 0.5), 8, 200.0)
+	Audio.play("powerup")
 	_update_hud()
 	if aiming:
 		set_aim_angle(shooter.angle)
@@ -639,13 +712,21 @@ func _win() -> void:
 	var new_best := score > GameData.best(level)
 	var coins := GameData.complete_level(level, stars, score)
 	Audio.play("win")
+	Audio.duck(2.5)
+	fx.confetti(90)
+	GameData.vibrate(80)
 	await UI.wait(self, 0.9)
 	_show_complete(stars, coins, bonus, new_best)
 
 
 func _fail(reason: String) -> void:
 	state = St.DONE
+	GameData.flush() # keep this level's stats even though nothing was won
 	Audio.play("lose")
+	Audio.duck(2.0)
+	fx.flash(Color(0.9, 0.15, 0.25), 0.22)
+	shake += 6.0
+	GameData.vibrate(120)
 	await UI.wait(self, 0.6)
 	_show_failed(reason)
 
