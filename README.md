@@ -13,11 +13,11 @@ A premium bubble shooter for Android, built with **Godot 4.7** and **GDScript** 
 | 5 | 300 generated levels and progression | ✅ Done, tested |
 | 6 | Audio and visual effects | ✅ Done, tested |
 | 7 | Save/load and offline | ✅ Done, tested |
-| 8 | Monetization integration points | ⛔ Skipped — no ads |
+| 8 | Monetization: in-app purchases (no ads) | ✅ Done, tested (store plugin install pending, see below) |
 | 9 | Performance (pooling, budget devices) | ✅ Done, tested |
 | 10 | Testing and Android APK | ✅ Done — signed release APK (v1.1.0) |
 
-There are **no ads** of any kind: no ad SDKs, ad slots or placeholders. Coins are earned only by playing (level wins, achievements, daily rewards) and spent in the in-game shop.
+There are **no ads** of any kind: no ad SDKs, ad slots or placeholders. Coins are earned by playing (level wins, achievements, daily rewards) and can also be bought as optional coin packs and power-bubble bundles through Google Play (Phase 8).
 
 ## Run it
 
@@ -37,6 +37,7 @@ godot --headless --path . res://tests/phase4_test.tscn
 godot --headless --path . res://tests/phase5_test.tscn
 godot --headless --path . res://tests/phase6_test.tscn
 godot --headless --path . res://tests/phase7_test.tscn
+godot --headless --path . res://tests/phase8_test.tscn
 godot --headless --path . res://tests/phase9_test.tscn
 godot --headless --path . res://tests/resume_test.tscn
 ```
@@ -58,6 +59,8 @@ The exit code is 0 when every check passes. Tests use a throwaway save (`user://
 * **Phase 7** (52 checks): the versioned, checksummed file format. A full round trip of progress, stars, best scores, coins, boosters, settings, daily streak, achievements and stats. No temp file left, backup kept, sequence numbers. Recovery from a garbage, truncated, hand-edited or empty save, and from every copy damaged. Crashes mid-save (before the rename, between the renames, a half-written temp file). v1 → v2 migration, a save from a newer version, sanitising out-of-range or wrongly typed values. Daily rewards offline, including a clock set back. A settings toggle saved to disk.
 
 * **Level resume** (17 checks, `resume_test`): backgrounding mid-level writes a snapshot, and reopening restores moves, score, every bubble and a loaded booster (not charged twice). Welcome Back offers Continue or Restart. Restart and winning clear the snapshot, starting another level abandons it, and damaged or junk snapshots are handled safely. The main menu offers "Continue Level N".
+
+* **Phase 8** (38 checks): the test store and catalogue (no ad products). Every product grants the right items, saved straight away. A one-time pack is owned, leaves the shop and can't be bought twice. The same purchase token is never granted twice, and a double tap opens one purchase. Cancelled, failed and offline purchases grant nothing and explain why. A pending payment is delivered once it clears. Restoring after a reinstall marks a one-time pack owned without granting it again. Reset Progress keeps purchases, and purchase records are validated on load. Shop UI: prices, test-store label, Thank You dialog. A release build without the plugin hides real-money items. The Google Play paths run against a fake BillingClient: connect, localised prices, purchase → grant → consume, one-time → acknowledge, cancel, already-owned → restore, pending skipped on startup, offline reconnect.
 
 * **Phase 9** (17 checks): GL Compatibility and ETC2/ASTC. The bubble pool is reused across reloads, drops and shots. The particle pool is capped and never adds nodes, and a full pool updates within a frame. Board bubbles, the board and the effects layer stop processing when idle. Aiming for 120 frames creates no objects. Effects scale down after sustained slow frames. Node count stays flat across level restarts, and on the level map only the current one of 300 nodes animates.
 
@@ -187,6 +190,31 @@ All 300 levels come from `LevelGen.generate(n)`, which is deterministic: level 5
 * **When it saves**: immediately on anything that matters (wins, coins, boosters, settings, daily claims, achievements). Stats are batched during play and flushed on every scene change, on a loss and when the app goes to the background (Android may kill a backgrounded app without warning).
 * **Resume an interrupted level**: the board is recorded between turns, in memory only. When the app goes to the background (or the window closes), it is written to `user://bubblepop_save_resume.json` in the same checksummed format. If Android then kills the app, the next launch offers **Continue Level N** on the main menu, and the level opens with a **Welcome Back** card (Continue or Restart Level). Moves, score, every bubble, the dropped-ceiling depth, the shot queue (including a loaded booster, which isn't charged twice) and barrier positions come back. Winning, losing, Restart and Quit Level clear it, starting another level abandons it, and a damaged snapshot is ignored. To watch it: `godot --path . res://tests/resume_tour.tscn --always-on-top --write-movie /tmp/resume.png --fixed-fps 30`.
 * **Daily rewards offline** use the device date. Setting the clock back before your last claim doesn't give an extra reward. You wait until the date catches up.
+
+## In-app purchases (Phase 8, no ads)
+
+Sold in the Shop under **Coins & Packs**, below the coin-priced items:
+
+| Product id | Contents | List price | Type |
+|---|---|---|---|
+| `starter_pack` | 3,000 coins + 3 of every power bubble | $1.99 | One time (acknowledged, then leaves the shop) |
+| `coins_small` | 1,500 coins | $0.99 | Consumable |
+| `coins_medium` | 4,500 coins ("Popular") | $2.99 | Consumable |
+| `coins_large` | 12,000 coins ("Best value") | $6.99 | Consumable |
+| `power_box` | 5 of every power bubble | $1.99 | Consumable |
+
+List prices are placeholders: in the store build the button shows Google Play's localised price. The catalogue lives in `autoload/billing.gd` (`PRODUCTS`).
+
+* **How a purchase is delivered**: Play reports the purchase, the items are added, the purchase token and items are saved to disk together, then the purchase is consumed (a one-time pack is acknowledged). A crash at any point either redelivers on the next check or is recognised by its token, so nothing is lost and nothing is granted twice.
+* **Pending payments** (for example cash or bank transfer) grant nothing until they clear. Delivery happens on the next store check, at startup and whenever the app returns to the front. **Restore purchases** in the shop runs the same check.
+* **Reinstalling**: progress is local, so a reinstall starts fresh, but an owned Starter Pack is recognised (it doesn't reappear and isn't granted again).
+* **Reset Progress** resets coins and levels but keeps purchase records.
+* **Backends**: on Android with the plugin installed, real Google Play. Debug builds without it use a **test store**, clearly labelled "no real money", that goes through the same delivery code. A release build without the plugin hides real-money items entirely, so the current v1.1.0 APK simply has no Coins & Packs section.
+
+**To switch on real purchases** (part of the store release):
+1. Install the official plugin [godot-google-play-billing](https://github.com/godot-sdk-integrations/godot-google-play-billing) 3.x into `addons/GodotGooglePlayBilling/` and enable it under Project Settings → Plugins. `autoload/billing.gd` finds its `BillingClient` script automatically.
+2. In the Android export preset turn on `gradle_build/use_gradle_build` (needs the Android build template) and the Internet permission. The game itself still plays fully offline; only purchases need a connection.
+3. In Play Console create the five in-app products with the ids above, upload the build to a testing track and add licence testers.
 
 ## Performance (budget Android devices)
 

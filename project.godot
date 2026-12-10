@@ -20,6 +20,7 @@ config/icon="res://icon.svg"
 GameData="*res://autoload/game_data.gd"
 Audio="*res://autoload/audio.gd"
 Router="*res://autoload/router.gd"
+Billing="*res://autoload/billing.gd"
 
 [display]
 

@@ -6,7 +6,13 @@
 |---|---|---|
 | Godot Engine | 4.7.2 | MIT, https://godotengine.org/license |
 
-There are no other code dependencies or plugins. The game has no ads and no ad SDKs.
+There are no other code dependencies or plugins in the repository. The game has no ads and no ad SDKs.
+
+When real in-app purchases are switched on (see README, Phase 8), add this row:
+
+| Dependency | Version | Licence |
+|---|---|---|
+| godot-google-play-billing (Godot SDK Integrations) | 3.x | MIT, https://github.com/godot-sdk-integrations/godot-google-play-billing |
 
 ## Assets
 

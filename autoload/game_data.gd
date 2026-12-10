@@ -88,6 +88,9 @@ func _defaults() -> Dictionary:
 		"stats": {},
 		"ach": {},
 		"daily": {"last": "", "streak": 0},
+		# in-app purchases: tokens already granted (so a purchase is never
+		# granted twice) and one-time products the player owns
+		"iap": {"granted": [], "owned": []},
 		"settings": {
 			"music": true, "sfx": true, "music_vol": 0.6, "sfx_vol": 0.9,
 			"vibration": true, "colorblind": false, "aim_guide": true, "shake": true,
@@ -225,6 +228,18 @@ func _sanitize() -> void:
 		daily["last"] = last if _valid_date(last) else ""
 		daily["streak"] = clampi(_as_int(src_d.get("streak"), 0), 0, 100000)
 	data["daily"] = daily
+	var iap := {"granted": [], "owned": []}
+	var src_i: Variant = data.get("iap")
+	if src_i is Dictionary:
+		for key in ["granted", "owned"]:
+			var arr: Variant = (src_i as Dictionary).get(key)
+			if arr is Array:
+				for t in arr:
+					if t is String and not (t as String).is_empty() and (t as String).length() < 512:
+						iap[key].append(t)
+		# keep only the most recent tokens; Play never redelivers old consumed ones
+		iap["granted"] = iap["granted"].slice(-200)
+	data["iap"] = iap
 	var settings: Dictionary = df["settings"]
 	var src_s: Variant = data.get("settings")
 	if src_s is Dictionary:
@@ -557,10 +572,36 @@ func grant(reward: Dictionary, mult: int = 1) -> void:
 			add_booster(str(k), int(reward[k]) * mult)
 
 
+# ---------------------------------------------------------------- purchases
+
+func iap_granted(token: String) -> bool:
+	return (data["iap"]["granted"] as Array).has(token)
+
+
+func iap_owns(product_id: String) -> bool:
+	return (data["iap"]["owned"] as Array).has(product_id)
+
+
+## Records a purchase grant. Saved immediately: the grant must be on disk
+## before the purchase is consumed, or a crash could lose it.
+func iap_record(token: String, product_id: String, one_time: bool) -> void:
+	var g: Array = data["iap"]["granted"]
+	if not g.has(token):
+		g.append(token)
+		if g.size() > 200:
+			g.pop_front()
+	if one_time and not iap_owns(product_id):
+		(data["iap"]["owned"] as Array).append(product_id)
+	save_game()
+
+
 func reset_progress() -> void:
 	var keep: Dictionary = (data["settings"] as Dictionary).duplicate()
+	# purchases are real money: a progress reset never takes them away
+	var keep_iap: Dictionary = (data["iap"] as Dictionary).duplicate(true)
 	data = _defaults()
 	data["settings"] = keep
+	data["iap"] = keep_iap
 	current_level = 1
 	clear_resume()
 	save_game()

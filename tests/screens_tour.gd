@@ -1,6 +1,8 @@
 extends TestBase
 ## Visual check helper: seeds some progress, then visits every screen
 ## (2 s each) so a movie capture shows them all.
+## Extra args: scroll=1 scrolls the screen to the bottom; buy=<product> makes a
+## test-store purchase on the shop (shows the thank-you dialog).
 
 func _ready() -> void:
 	await detach_from_scene()
@@ -22,5 +24,12 @@ func _ready() -> void:
 			lv._choose(36)
 		else:
 			await goto(key)
+		for a in OS.get_cmdline_user_args():
+			if a == "scroll=1":
+				for sc in get_tree().current_scene.find_children("*", "ScrollContainer", true, false):
+					(sc as ScrollContainer).scroll_vertical = 100000
+			elif a.begins_with("buy="):
+				await secs(0.6)
+				Billing.buy(a.substr(4))
 		await secs(1.5)
 	finish()
