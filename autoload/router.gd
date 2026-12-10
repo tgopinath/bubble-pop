@@ -140,3 +140,7 @@ func _notification(what: int) -> void:
 				s.on_app_paused()
 		NOTIFICATION_WM_CLOSE_REQUEST:
 			GameData.flush()
+			if is_inside_tree():
+				var cs := get_tree().current_scene
+				if cs and cs.has_method("save_snapshot"):
+					cs.save_snapshot()

@@ -309,6 +309,47 @@ func flush() -> void:
 		save_game()
 
 
+# ---------------------------------------------------------------- in-level resume
+
+## Snapshot of an unfinished level, so a phone killing the app in the
+## background never costs the player their run. Same checksummed format as
+## the main save; kept in its own file so a bad snapshot can't touch progress.
+func resume_path() -> String:
+	return save_path.get_basename() + "_resume.json"
+
+
+func save_resume(snap: Dictionary) -> void:
+	var body := JSON.stringify(snap)
+	var tmp := resume_path() + TMP_EXT
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string("%s %d %s\n%s" % [HEADER_TAG, SAVE_VERSION, body.md5_text(), body])
+	f.flush()
+	f.close()
+	DirAccess.remove_absolute(resume_path())
+	DirAccess.rename_absolute(tmp, resume_path())
+
+
+## The saved snapshot, or {} if there is none, or it is damaged or stale.
+func load_resume() -> Dictionary:
+	if not FileAccess.file_exists(resume_path()):
+		return {}
+	var got: Variant = read_save_file(resume_path())
+	if not got is Dictionary:
+		return {}
+	var lv := _as_int((got as Dictionary).get("level"), 0)
+	if lv < 1 or lv > unlocked() or not (got as Dictionary).get("cells") is Array:
+		return {}
+	return got
+
+
+func clear_resume() -> void:
+	for p in [resume_path(), resume_path() + TMP_EXT]:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(p)
+
+
 # ---------------------------------------------------------------- settings
 
 func setting(key: String) -> Variant:
@@ -521,6 +562,7 @@ func reset_progress() -> void:
 	data = _defaults()
 	data["settings"] = keep
 	current_level = 1
+	clear_resume()
 	save_game()
 	coins_changed.emit(coins())
 	boosters_changed.emit()

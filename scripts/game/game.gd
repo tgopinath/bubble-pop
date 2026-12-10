@@ -23,6 +23,8 @@ var shooter: Shooter
 var hud: GameHUD
 var overlay: CanvasLayer
 var fx: FX
+var resumed := false # this run was restored from a saved snapshot
+var _snap: Dictionary = {} # state at the start of the current turn
 
 var queue: Array[Dictionary] = []
 var moves := 0
@@ -115,9 +117,17 @@ func _start_level() -> void:
 		_spawn_blocker(info)
 	queue.clear()
 	_refill_queue()
+	var snap := GameData.load_resume()
+	if int(snap.get("level", 0)) == level:
+		resumed = _restore(snap)
+	elif not snap.is_empty():
+		GameData.clear_resume() # a different level was started: that run is abandoned
 	_sync_shooter()
 	_update_hud()
-	_show_intro()
+	if resumed:
+		_show_resume_intro()
+	else:
+		_show_intro()
 
 
 func _spawn_blocker(info: Dictionary) -> void:
@@ -176,6 +186,7 @@ func swap() -> void:
 	_sync_shooter()
 	shooter.swapped()
 	Audio.play("swap")
+	_take_snapshot()
 
 
 # ---------------------------------------------------------------- input & aiming
@@ -605,6 +616,7 @@ func _finish_turn() -> void:
 		_fail("moves")
 		return
 	state = St.AIM
+	_take_snapshot()
 
 
 func _objective_met() -> bool:
@@ -672,6 +684,7 @@ func use_booster(kind: String) -> bool:
 	fx.burst(launcher, Color(1.0, 0.9, 0.5), 8, 200.0)
 	Audio.play("powerup")
 	_update_hud()
+	_take_snapshot() # the spent booster must survive an app kill
 	if aiming:
 		set_aim_angle(shooter.angle)
 	return true
@@ -699,6 +712,7 @@ func _offer_booster(kind: String) -> void:
 
 func _win() -> void:
 	state = St.DONE
+	GameData.clear_resume()
 	var bonus := moves * GC.MOVE_BONUS
 	# goal met with bubbles left over: they all drop as a little celebration
 	var rest: Array = board.grid.keys()
@@ -721,6 +735,7 @@ func _win() -> void:
 
 func _fail(reason: String) -> void:
 	state = St.DONE
+	GameData.clear_resume()
 	GameData.flush() # keep this level's stats even though nothing was won
 	Audio.play("lose")
 	Audio.duck(2.0)
@@ -788,7 +803,8 @@ func _show_intro() -> void:
 	m.add_button("Let's Pop!", UI.GREEN, m.close, "play")
 	m.closed.connect(func() -> void:
 		if state == St.INTRO:
-			state = St.AIM)
+			state = St.AIM
+			_take_snapshot())
 	if hint == "":
 		m.auto_close(2.4)
 
@@ -813,8 +829,12 @@ func _pause() -> void:
 			UI._style_button(b, UI.GREEN if on else UI.GREY, 48))
 		row.add_child(b)
 	m.add_button("Resume", UI.GREEN, func() -> void: _resume(m), "play")
-	m.add_button("Restart", UI.BLUE, func() -> void: Router.go("game"), "retry")
-	m.add_button("Quit Level", UI.GREY, func() -> void: Router.go("levels"), "home")
+	m.add_button("Restart", UI.BLUE, func() -> void:
+		GameData.clear_resume()
+		Router.go("game"), "retry")
+	m.add_button("Quit Level", UI.GREY, func() -> void:
+		GameData.clear_resume()
+		Router.go("levels"), "home")
 
 
 func _resume(m: Modal) -> void:
@@ -828,5 +848,95 @@ func on_back() -> void:
 
 
 func on_app_paused() -> void:
+	save_snapshot()
 	if state == St.AIM or state == St.FLY or state == St.RESOLVE:
 		_pause()
+
+
+# ---------------------------------------------------------------- resume after interruption
+
+## Records the board between turns. It is only written to disk when the app
+## goes to the background or closes, so normal play costs no extra writes.
+func _take_snapshot() -> void:
+	var cells: Array = []
+	for c in board.grid.keys():
+		var b: Bubble = board.grid[c]
+		cells.append([c.x, c.y, b.color_idx, b.sp, 1 if b.star else 0])
+	var bls: Array = []
+	for bl in blockers:
+		bls.append(bl._t)
+	_snap = {
+		"level": level, "cells": cells, "moves": moves, "score": score, "combo": combo,
+		"shots": shots, "collected": collected, "drop_counter": drop_counter,
+		"lowered": roundi((board.top_y - board.start_top) / GC.ROW_H),
+		"queue": queue.duplicate(true), "blockers": bls,
+	}
+
+
+## Called when the app is backgrounded or closed mid-level.
+func save_snapshot() -> void:
+	if state == St.DONE or _snap.is_empty():
+		return
+	GameData.save_resume(_snap)
+
+
+## Rebuilds the level from a snapshot, skipping anything invalid in it.
+func _restore(snap: Dictionary) -> bool:
+	var cells: Variant = snap.get("cells")
+	if not cells is Array or (cells as Array).is_empty():
+		GameData.clear_resume()
+		return false
+	board.clear_all()
+	board.top_y = board.start_top + clampi(int(snap.get("lowered", 0)), 0, 12) * GC.ROW_H
+	for e in cells:
+		if not e is Array or (e as Array).size() < 5:
+			continue
+		var k := Vector2i(int(e[0]), int(e[1]))
+		var col := int(e[2])
+		var sp := int(e[3])
+		if not GC.valid_cell(k) or board.grid.has(k) or col < -1 or col >= GC.COLORS.size():
+			continue
+		if sp < GC.Sp.NONE or sp > GC.Sp.STONE or (col < 0 and sp == GC.Sp.NONE):
+			continue
+		board.add_bubble(k, col, sp, int(e[4]) == 1)
+	board.queue_redraw()
+	if board.count_colored() == 0 and str(objective["type"]) != "rescue":
+		board.load_level(def)
+		GameData.clear_resume()
+		return false
+	moves = clampi(int(snap.get("moves", moves)), 1, 99)
+	score = maxi(0, int(snap.get("score", 0)))
+	combo = maxi(0, int(snap.get("combo", 0)))
+	shots = maxi(0, int(snap.get("shots", 0)))
+	collected = maxi(0, int(snap.get("collected", 0)))
+	if drop_every > 0:
+		drop_counter = clampi(int(snap.get("drop_counter", drop_every)), 1, drop_every)
+	var q: Variant = snap.get("queue")
+	if q is Array and (q as Array).size() >= 2:
+		queue.clear()
+		for item in q:
+			if item is Dictionary:
+				queue.append({"c": clampi(int(item.get("c", 0)), -1, GC.COLORS.size() - 1),
+						"sp": clampi(int(item.get("sp", 0)), GC.Sp.NONE, GC.Sp.FIRE)})
+		_validate_queue()
+		_refill_queue()
+	var bls: Variant = snap.get("blockers")
+	if bls is Array:
+		for i in mini((bls as Array).size(), blockers.size()):
+			blockers[i]._t = float(bls[i])
+	return true
+
+
+func _show_resume_intro() -> void:
+	state = St.INTRO
+	var m := Modal.open(overlay, "Welcome Back!")
+	m.add_text("Level %d is just as you left it." % level, 30, UI.TEXT)
+	m.add_text("%d moves left  ·  score %d" % [moves, score], 28, UI.MUTED)
+	m.add_button("Continue", UI.GREEN, m.close, "play")
+	m.add_button("Restart Level", UI.BLUE, func() -> void:
+		GameData.clear_resume()
+		Router.go("game"), "retry")
+	m.closed.connect(func() -> void:
+		if state == St.INTRO:
+			state = St.AIM
+			_take_snapshot())

@@ -38,6 +38,7 @@ godot --headless --path . res://tests/phase5_test.tscn
 godot --headless --path . res://tests/phase6_test.tscn
 godot --headless --path . res://tests/phase7_test.tscn
 godot --headless --path . res://tests/phase9_test.tscn
+godot --headless --path . res://tests/resume_test.tscn
 ```
 
 Or all of them: `for t in 1 2 3 4 5 6 7 9; do godot --headless --path . res://tests/phase${t}_test.tscn || echo "phase $t FAILED"; done`
@@ -55,6 +56,8 @@ The exit code is 0 when every check passes. Tests use a throwaway save (`user://
 * **Phase 6** (40 checks): all 18 sound effects exist and aren't clipped, the win/lose jingles. Music: both tracks render, loop over the whole track, are deterministic, are cached in `user://`, loop seamlessly and have headroom; menu screens play the menu track and gameplay the game track, with one player left after the crossfade. The Music, Sound, Vibration and Screen shake settings each switch their feature off and on. In a live level: pops burst sparks and play pops, a second match in a row shows the combo callout and the score popup, effects end and the effects layer goes back to sleep, a bomb explodes and shakes the screen (capped, settles, off when the setting is off), lightning draws its beam, wall bounces and drops play their sounds, a win rains confetti with the jingle, a loss plays the lose sound and flashes.
 
 * **Phase 7** (52 checks): the versioned, checksummed file format. A full round trip of progress, stars, best scores, coins, boosters, settings, daily streak, achievements and stats. No temp file left, backup kept, sequence numbers. Recovery from a garbage, truncated, hand-edited or empty save, and from every copy damaged. Crashes mid-save (before the rename, between the renames, a half-written temp file). v1 → v2 migration, a save from a newer version, sanitising out-of-range or wrongly typed values. Daily rewards offline, including a clock set back. A settings toggle saved to disk.
+
+* **Level resume** (17 checks, `resume_test`): backgrounding mid-level writes a snapshot, and reopening restores moves, score, every bubble and a loaded booster (not charged twice). Welcome Back offers Continue or Restart. Restart and winning clear the snapshot, starting another level abandons it, and damaged or junk snapshots are handled safely. The main menu offers "Continue Level N".
 
 * **Phase 9** (17 checks): GL Compatibility and ETC2/ASTC. The bubble pool is reused across reloads, drops and shots. The particle pool is capped and never adds nodes, and a full pool updates within a frame. Board bubbles, the board and the effects layer stop processing when idle. Aiming for 120 frames creates no objects. Effects scale down after sustained slow frames. Node count stays flat across level restarts, and on the level map only the current one of 300 nodes animates.
 
@@ -182,6 +185,7 @@ All 300 levels come from `LevelGen.generate(n)`, which is deterministic: level 5
 * **Recovery**: at startup the main file, the backup and any leftover temp file are all verified, and the valid copy with the highest save sequence number wins. A damaged main file is kept as `…json.corrupt`, and the menu tells you the save was restored. If every copy is unreadable the game starts fresh instead of crashing.
 * **Versioning**: `SAVE_VERSION` plus step-by-step migrations (`_migrate`). v1 saves (plain JSON) load and are rewritten as v2. Saves from a newer version load what they can. Every value is type-checked and clamped (`_sanitize`) after loading.
 * **When it saves**: immediately on anything that matters (wins, coins, boosters, settings, daily claims, achievements). Stats are batched during play and flushed on every scene change, on a loss and when the app goes to the background (Android may kill a backgrounded app without warning).
+* **Resume an interrupted level**: the board is recorded between turns, in memory only. When the app goes to the background (or the window closes), it is written to `user://bubblepop_save_resume.json` in the same checksummed format. If Android then kills the app, the next launch offers **Continue Level N** on the main menu, and the level opens with a **Welcome Back** card (Continue or Restart Level). Moves, score, every bubble, the dropped-ceiling depth, the shot queue (including a loaded booster, which isn't charged twice) and barrier positions come back. Winning, losing, Restart and Quit Level clear it, starting another level abandons it, and a damaged snapshot is ignored. To watch it: `godot --path . res://tests/resume_tour.tscn --always-on-top --write-movie /tmp/resume.png --fixed-fps 30`.
 * **Daily rewards offline** use the device date. Setting the clock back before your last claim doesn't give an extra reward. You wait until the date catches up.
 
 ## Performance (budget Android devices)

@@ -40,6 +40,7 @@ func detach_from_scene() -> void:
 func clear_test_save() -> void:
 	for ext in ["", GameData.TMP_EXT, GameData.BAK_EXT, GameData.CORRUPT_EXT]:
 		DirAccess.remove_absolute(GameData.save_path + ext)
+	GameData.clear_resume()
 
 
 ## Navigates and waits until the fade transition has fully finished.
