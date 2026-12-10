@@ -58,6 +58,7 @@ func go(key: String) -> void:
 	await tw.finished
 	get_tree().paused = false
 	get_tree().change_scene_to_file(SCENES[key])
+	Audio.play_music("game" if key == "game" else "menu")
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var tw2 := create_tween()
@@ -127,3 +128,7 @@ func _notification(what: int) -> void:
 				s.on_app_paused()
 		NOTIFICATION_WM_CLOSE_REQUEST:
 			GameData.save_game()
+			if is_inside_tree():
+				var cs := get_tree().current_scene
+				if cs and cs.has_method("save_snapshot"):
+					cs.save_snapshot()

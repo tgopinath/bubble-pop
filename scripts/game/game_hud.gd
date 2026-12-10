@@ -55,6 +55,18 @@ class StarBar extends Control:
 	var t3 := 2
 	var _track := StyleBoxFlat.new()
 	var _fill := StyleBoxFlat.new()
+	var _pulse := [0.0, 0.0] # per threshold star (2 and 3)
+
+	func pulse(star: int) -> void:
+		_pulse[clampi(star - 2, 0, 1)] = 1.0
+		set_process(true)
+
+	func _process(delta: float) -> void:
+		_pulse[0] = move_toward(_pulse[0], 0.0, delta * 2.5)
+		_pulse[1] = move_toward(_pulse[1], 0.0, delta * 2.5)
+		queue_redraw()
+		if _pulse[0] == 0.0 and _pulse[1] == 0.0:
+			set_process(false)
 
 	func _init() -> void:
 		_track.bg_color = Color(0, 0, 0, 0.35)
@@ -75,12 +87,18 @@ class StarBar extends Control:
 		var fw := size.x * k
 		if fw >= size.y:
 			draw_style_box(_fill, Rect2(Vector2.ZERO, Vector2(fw, size.y)))
-		for t in [t2, t3]:
+		for j in 2:
+			var t: int = [t2, t3][j]
 			var x := size.x * float(t) / maxv
-			var lit := score >= int(t)
+			var lit := score >= t
 			var col := UI.GOLD if lit else Color(1, 1, 1, 0.35)
-			BubbleArt.fill_poly(self, BubbleArt.star_points(15.0, 7.0), Vector2(x, size.y * 0.5 + 1.0), Color(0, 0, 0, 0.4))
-			BubbleArt.fill_poly(self, BubbleArt.star_points(14.0, 6.0), Vector2(x, size.y * 0.5), col)
+			var p: float = _pulse[j]
+			var sc := 1.0 + 0.7 * sin(p * PI)
+			var c := Vector2(x, size.y * 0.5)
+			if p > 0.0:
+				draw_texture_rect(BubbleArt.glow(), Rect2(c - Vector2(40, 40) * sc, Vector2(80, 80) * sc), false, Color(1, 0.9, 0.4, p))
+			BubbleArt.fill_poly(self, BubbleArt.star_points(15.0 * sc, 7.0 * sc), c + Vector2(0, 1), Color(0, 0, 0, 0.4))
+			BubbleArt.fill_poly(self, BubbleArt.star_points(14.0 * sc, 6.0 * sc), c, col)
 		var f := UI.font()
 		var txt := str(score)
 		var tp := Vector2(14.0, size.y * 0.5 + 8.0)
@@ -167,6 +185,10 @@ func set_moves(m: int) -> void:
 
 func set_score(s: int, t2: int, t3: int) -> void:
 	bar.set_vals(s, t2, t3)
+
+
+func pulse_star(star: int) -> void:
+	bar.pulse(star)
 
 
 func set_objective(text: String) -> void:

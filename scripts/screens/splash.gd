@@ -23,6 +23,7 @@ func _ready() -> void:
 	tw.tween_property(logo, "modulate:a", 1.0, 0.5)
 	tw.tween_property(tag, "modulate:a", 1.0, 0.4)
 	var t0 := Time.get_ticks_msec()
+	Audio.play_music("menu")
 	await get_tree().process_frame
 	BubbleArt.warm_up()
 	while (not Audio.ready_done or Time.get_ticks_msec() - t0 < MIN_TIME_MS) and Time.get_ticks_msec() - t0 < 8000:

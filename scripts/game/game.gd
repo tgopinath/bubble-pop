@@ -22,6 +22,11 @@ var board: Board
 var shooter: Shooter
 var hud: GameHUD
 var overlay: CanvasLayer
+var fx: Fx # world effects (shake with the board)
+var top_fx: Fx # banners and confetti, above HUD and dialogs
+var stars_lit := 1
+var resumed := false # this run was restored from a saved snapshot
+var _snap: Dictionary = {} # state at the start of the current turn
 
 var queue: Array[Dictionary] = []
 var moves := 0
@@ -81,6 +86,10 @@ func _build() -> void:
 	shooter.position = launcher
 	shooter.glyph = bool(GameData.setting("colorblind"))
 	world.add_child(shooter)
+	fx = Fx.new()
+	fx.view_size = Vector2(vw, vh)
+	fx.z_index = 6
+	world.add_child(fx)
 
 	var hud_layer := CanvasLayer.new()
 	hud_layer.layer = 5
@@ -96,6 +105,12 @@ func _build() -> void:
 	overlay.layer = 10
 	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(overlay)
+	var top_layer := CanvasLayer.new()
+	top_layer.layer = 11
+	add_child(top_layer)
+	top_fx = Fx.new()
+	top_fx.view_size = Vector2(vw, vh)
+	top_layer.add_child(top_fx)
 
 
 func _start_level() -> void:
@@ -109,9 +124,18 @@ func _start_level() -> void:
 		_spawn_blocker(info)
 	queue.clear()
 	_refill_queue()
+	var snap := GameData.load_resume()
+	if int(snap.get("level", 0)) == level:
+		resumed = _restore(snap)
+	elif not snap.is_empty():
+		GameData.clear_resume() # a different level was started: that run is abandoned
+	stars_lit = _stars_for(score)
 	_sync_shooter()
 	_update_hud()
-	_show_intro()
+	if resumed:
+		_show_resume_intro()
+	else:
+		_show_intro()
 
 
 func _spawn_blocker(info: Dictionary) -> void:
@@ -169,7 +193,8 @@ func swap() -> void:
 	queue[1] = t
 	_sync_shooter()
 	shooter.swapped()
-	Audio.play("click", 1.3)
+	Audio.play("swap")
+	_take_snapshot()
 
 
 # ---------------------------------------------------------------- input & aiming
@@ -273,6 +298,7 @@ func _process(delta: float) -> void:
 
 
 func _step_projectile(delta: float) -> void:
+	fx.trail(proj.position, _fx_color(proj.color_idx, proj.sp), proj.sp == GC.Sp.FIRE)
 	var dist := GC.SHOT_SPEED * delta
 	var steps := maxi(1, ceili(dist / 8.0))
 	var step := dist / steps
@@ -281,17 +307,18 @@ func _step_projectile(delta: float) -> void:
 		if p.x < left_wall:
 			p.x = left_wall + (left_wall - p.x)
 			proj_dir.x = absf(proj_dir.x)
-			_wall_bounce()
+			_wall_bounce(p)
 		elif p.x > right_wall:
 			p.x = right_wall - (p.x - right_wall)
 			proj_dir.x = -absf(proj_dir.x)
-			_wall_bounce()
+			_wall_bounce(p)
 		for bl in blockers:
 			var n := bl.collide(p, GC.R * 0.85)
 			if n != Vector2.ZERO and proj_dir.dot(n) < 0.0:
 				proj_dir = proj_dir.bounce(n).normalized()
 				p += n * 4.0
 				bl.flash()
+				fx.ring(p, 34.0, Color(0.7, 0.85, 1.0), 0.25, 5.0)
 				Audio.play("bump", 0.8)
 		proj.position = p
 		if p.y > launcher.y + 90.0:
@@ -303,8 +330,9 @@ func _step_projectile(delta: float) -> void:
 			return
 
 
-func _wall_bounce() -> void:
+func _wall_bounce(p: Vector2) -> void:
 	proj_bounced = true
+	fx.ring(p, 30.0, Color(0.6, 0.75, 1.0), 0.22, 5.0)
 	Audio.play("bump", 1.3, -6.0)
 
 
@@ -335,6 +363,7 @@ func _land(hit: Vector2i) -> void:
 	b.position = p
 	b.new_tween().tween_property(b, "position", board.cell_pos(cell), 0.07)
 	Audio.play("hit")
+	fx.ring(board.cell_pos(cell), GC.R * 1.3, _fx_color(c, sp).lightened(0.3), 0.25, 5.0)
 	_nudge_neighbors(cell)
 	_resolve(cell, b)
 
@@ -395,6 +424,7 @@ func _resolve_fire(hit: Vector2i, p: Vector2) -> void:
 		else:
 			destroy[hit] = true
 	shake += 5.0
+	fx.fire_burst(p)
 	Audio.play("fire")
 	_apply_destruction(destroy, p)
 
@@ -430,14 +460,17 @@ func _expand_chain(destroy: Dictionary) -> int:
 	return depth
 
 
-func _bomb_fx(_p: Vector2, power: float) -> void:
+func _bomb_fx(p: Vector2, power: float) -> void:
 	shake += 9.0 * power
+	fx.explosion(p, (BOMB_RADIUS if power > 1.5 else EMBEDDED_BOMB_RADIUS) + GC.R)
 	Audio.play("bomb")
 	GameData.vibrate(60)
 
 
-func _lightning_fx(_row: int) -> void:
+func _lightning_fx(row: int) -> void:
 	shake += 6.0
+	var y := board.cell_pos(Vector2i(0, row)).y
+	fx.beam(Vector2(board.origin_x - 6.0, y), Vector2(board.origin_x + board.width + 6.0, y))
 	Audio.play("zap")
 	GameData.vibrate(40)
 
@@ -482,6 +515,7 @@ func _apply_destruction(destroy: Dictionary, origin: Vector2) -> void:
 	if dropped >= 6:
 		shake += 6.0
 	GameData.vibrate(20 if popped < 8 else 45)
+	_score_feedback(origin, gained, popped, dropped)
 	_update_hud()
 	await UI.wait(self, 0.32 + minf(cells.size() * 0.02, 0.35))
 	_finish_turn()
@@ -493,11 +527,52 @@ func _count_removed(b: Bubble) -> void:
 		collected += 1
 
 
+## Floating score, combo banner, praise words and their sounds.
+func _score_feedback(origin: Vector2, gained: int, popped: int, dropped: int) -> void:
+	fx.float_text(origin + Vector2(0, -20), "+%d" % gained, UI.GOLD, 36 if gained < 500 else 46)
+	if dropped > 0:
+		Audio.play("drop", 1.0, -3.0)
+	var mid := Vector2(vw * 0.5, vh * 0.44)
+	var total := popped + dropped
+	var word := ""
+	if last_chain >= 2 or total >= 28:
+		word = "INCREDIBLE!"
+	elif last_chain >= 1 or total >= 18:
+		word = "AMAZING!"
+	elif total >= 10:
+		word = "GREAT!"
+	if combo >= 2:
+		top_fx.banner(mid, "COMBO x%d" % mini(combo, 8), UI.AMBER, 62)
+		Audio.play("combo", 0.9 + mini(combo, 8) * 0.08)
+		if word != "":
+			top_fx.banner(mid + Vector2(0, 74), word, Color(0.55, 1.0, 0.75), 44)
+	elif word != "":
+		top_fx.banner(mid, word, Color(0.55, 1.0, 0.75), 56)
+		Audio.play("combo", 0.85)
+
+
+## Colour used for a bubble's particles (specials get their theme colour).
+func _fx_color(color_idx: int, sp: int) -> Color:
+	if color_idx >= 0:
+		return GC.color_of(color_idx)
+	match sp:
+		GC.Sp.BOMB:
+			return Color(1.0, 0.65, 0.3)
+		GC.Sp.LIGHTNING:
+			return Color(0.5, 0.7, 1.0)
+		GC.Sp.FIRE:
+			return Color(1.0, 0.45, 0.15)
+		GC.Sp.RAINBOW:
+			return Color(1.0, 0.95, 1.0)
+	return Color(0.6, 0.62, 0.68)
+
+
 func _animate_pop(b: Bubble, delay: float, i: int) -> void:
 	var tw := b.new_tween()
 	if delay > 0.0:
 		tw.tween_interval(delay)
 	tw.tween_callback(func() -> void:
+		fx.burst(b.position, _fx_color(b.color_idx, b.sp), 1.0 if i < 12 else 0.6)
 		if i < 4 or i % 2 == 0:
 			Audio.play("pop", 0.9 + minf(i * 0.04, 0.8)))
 	tw.tween_property(b, "scale", Vector2(1.28, 1.28), 0.05)
@@ -505,7 +580,8 @@ func _animate_pop(b: Bubble, delay: float, i: int) -> void:
 	tw.tween_callback(board.release.bind(b))
 
 
-func _on_fell_out(_pos: Vector2, _color_idx: int) -> void:
+func _on_fell_out(pos: Vector2, color_idx: int) -> void:
+	fx.splash(Vector2(pos.x, pos.y - 20.0), _fx_color(color_idx, GC.Sp.STONE))
 	Audio.play("pop", 0.65, -8.0)
 
 
@@ -518,7 +594,8 @@ func _finish_turn() -> void:
 			drop_counter = drop_every
 			board.lower()
 			shake += 5.0
-			Audio.play("hit", 0.6)
+			fx.flash(Color(0.3, 0.4, 1.0), 0.2)
+			Audio.play("ceiling")
 	_validate_queue()
 	_refill_queue()
 	_sync_shooter()
@@ -533,6 +610,95 @@ func _finish_turn() -> void:
 		_fail("moves")
 		return
 	state = St.AIM
+	_take_snapshot()
+
+
+# ---------------------------------------------------------------- resume after interruption
+
+## Records the board between turns. It is only written to disk when the app
+## goes to the background or closes, so normal play costs no extra writes.
+func _take_snapshot() -> void:
+	var cells: Array = []
+	for c in board.grid.keys():
+		var b: Bubble = board.grid[c]
+		cells.append([c.x, c.y, b.color_idx, b.sp, 1 if b.star else 0])
+	var bls: Array = []
+	for bl in blockers:
+		bls.append(bl._t)
+	_snap = {
+		"level": level, "cells": cells, "moves": moves, "score": score, "combo": combo,
+		"shots": shots, "collected": collected, "drop_counter": drop_counter,
+		"lowered": roundi((board.top_y - board.start_top) / GC.ROW_H),
+		"queue": queue.duplicate(true), "blockers": bls,
+	}
+
+
+## Called by the Router when the app is backgrounded or closed mid-level.
+func save_snapshot() -> void:
+	if state == St.DONE or _snap.is_empty():
+		return
+	GameData.save_resume(_snap)
+
+
+func _restore(snap: Dictionary) -> bool:
+	var cells: Variant = snap.get("cells")
+	if not cells is Array or (cells as Array).is_empty():
+		GameData.clear_resume()
+		return false
+	board.clear_all()
+	board.top_y = board.start_top + clampi(int(snap.get("lowered", 0)), 0, 12) * GC.ROW_H
+	for e in cells:
+		if not e is Array or (e as Array).size() < 5:
+			continue
+		var k := Vector2i(int(e[0]), int(e[1]))
+		var col := int(e[2])
+		var sp := int(e[3])
+		if not GC.valid_cell(k) or board.grid.has(k) or col < -1 or col >= GC.COLORS.size():
+			continue
+		if sp < GC.Sp.NONE or sp > GC.Sp.STONE or (col < 0 and sp == GC.Sp.NONE):
+			continue
+		board.add_bubble(k, col, sp, int(e[4]) == 1)
+	board.queue_redraw()
+	if board.count_colored() == 0 and str(objective["type"]) != "rescue":
+		board.load_level(def)
+		GameData.clear_resume()
+		return false
+	moves = clampi(int(snap.get("moves", moves)), 1, 99)
+	score = maxi(0, int(snap.get("score", 0)))
+	combo = maxi(0, int(snap.get("combo", 0)))
+	shots = maxi(0, int(snap.get("shots", 0)))
+	collected = maxi(0, int(snap.get("collected", 0)))
+	if drop_every > 0:
+		drop_counter = clampi(int(snap.get("drop_counter", drop_every)), 1, drop_every)
+	var q: Variant = snap.get("queue")
+	if q is Array and (q as Array).size() >= 2:
+		queue.clear()
+		for item in q:
+			if item is Dictionary:
+				queue.append({"c": clampi(int(item.get("c", 0)), -1, GC.COLORS.size() - 1),
+						"sp": clampi(int(item.get("sp", 0)), GC.Sp.NONE, GC.Sp.FIRE)})
+		_validate_queue()
+		_refill_queue()
+	var bls: Variant = snap.get("blockers")
+	if bls is Array:
+		for i in mini((bls as Array).size(), blockers.size()):
+			blockers[i]._t = float(bls[i])
+	return true
+
+
+func _show_resume_intro() -> void:
+	state = St.INTRO
+	var m := Modal.open(overlay, "Welcome Back!")
+	m.add_text("Level %d is just as you left it." % level, 30, UI.TEXT)
+	m.add_text("%d moves left  ·  score %d" % [moves, score], 28, UI.MUTED)
+	m.add_button("Continue", UI.GREEN, m.close, "play")
+	m.add_button("Restart Level", UI.BLUE, func() -> void:
+		GameData.clear_resume()
+		Router.go("game"), "retry")
+	m.closed.connect(func() -> void:
+		if state == St.INTRO:
+			state = St.AIM
+			_take_snapshot())
 
 
 func _objective_met() -> bool:
@@ -573,6 +739,11 @@ func _objective_line() -> String:
 
 
 func _update_hud() -> void:
+	var s := _stars_for(score)
+	if s > stars_lit and state != St.INTRO:
+		Audio.play("star", 1.0 + (s - 2) * 0.15)
+		hud.pulse_star(s)
+	stars_lit = s
 	hud.set_moves(moves)
 	hud.refresh_boosters()
 	hud.set_ceiling(drop_counter if drop_every > 0 else -1)
@@ -597,8 +768,11 @@ func use_booster(kind: String) -> bool:
 	queue.insert(0, {"c": -1, "sp": BOOSTER_SP[kind]})
 	_sync_shooter()
 	shooter.swapped()
-	Audio.play("click", 1.6)
+	fx.ring(launcher, 70.0, _fx_color(-1, BOOSTER_SP[kind]), 0.4, 8.0)
+	fx.burst(launcher, _fx_color(-1, BOOSTER_SP[kind]), 0.8)
+	Audio.play("power")
 	_update_hud()
+	_take_snapshot() # the spent booster must survive an app kill
 	if aiming:
 		set_aim_angle(shooter.angle)
 	return true
@@ -626,6 +800,7 @@ func _offer_booster(kind: String) -> void:
 
 func _win() -> void:
 	state = St.DONE
+	GameData.clear_resume()
 	var bonus := moves * GC.MOVE_BONUS
 	# goal met with bubbles left over: they all drop as a little celebration
 	var rest: Array = board.grid.keys()
@@ -639,13 +814,21 @@ func _win() -> void:
 	var new_best := score > GameData.best(level)
 	var coins := GameData.complete_level(level, stars, score)
 	Audio.play("win")
+	top_fx.clear_texts()
+	top_fx.banner(Vector2(vw * 0.5, vh * 0.4), "LEVEL CLEAR!", UI.GOLD, 66)
+	top_fx.confetti(110)
 	await UI.wait(self, 0.9)
 	_show_complete(stars, coins, bonus, new_best)
 
 
 func _fail(reason: String) -> void:
 	state = St.DONE
+	GameData.clear_resume()
 	Audio.play("lose")
+	shake += 4.0
+	var tw := board.create_tween()
+	tw.tween_property(board, "modulate", Color(1.0, 0.55, 0.6), 0.18)
+	tw.tween_property(board, "modulate", Color(0.75, 0.75, 0.85), 0.4)
 	await UI.wait(self, 0.6)
 	_show_failed(reason)
 
@@ -707,7 +890,8 @@ func _show_intro() -> void:
 	m.add_button("Let's Pop!", UI.GREEN, m.close, "play")
 	m.closed.connect(func() -> void:
 		if state == St.INTRO:
-			state = St.AIM)
+			state = St.AIM
+			_take_snapshot())
 	if hint == "":
 		m.auto_close(2.4)
 
@@ -732,8 +916,12 @@ func _pause() -> void:
 			UI._style_button(b, UI.GREEN if on else UI.GREY, 48))
 		row.add_child(b)
 	m.add_button("Resume", UI.GREEN, func() -> void: _resume(m), "play")
-	m.add_button("Restart", UI.BLUE, func() -> void: Router.go("game"), "retry")
-	m.add_button("Quit Level", UI.GREY, func() -> void: Router.go("levels"), "home")
+	m.add_button("Restart", UI.BLUE, func() -> void:
+		GameData.clear_resume()
+		Router.go("game"), "retry")
+	m.add_button("Quit Level", UI.GREY, func() -> void:
+		GameData.clear_resume()
+		Router.go("levels"), "home")
 
 
 func _resume(m: Modal) -> void:
@@ -747,5 +935,6 @@ func on_back() -> void:
 
 
 func on_app_paused() -> void:
+	save_snapshot()
 	if state == St.AIM or state == St.FLY or state == St.RESOLVE:
 		_pause()

@@ -2,6 +2,7 @@ extends Control
 ## Main menu: logo, Play, and the hub of secondary screens.
 
 static var _daily_prompted := false
+static var _resume_prompted := false
 
 var _daily_dot: BadgeDot
 var _ach_dot: BadgeDot
@@ -38,6 +39,13 @@ func _ready() -> void:
 	v.add_child(UI.expand())
 	v.add_child(UI.label("v%s  ·  plays offline" % ProjectSettings.get_setting("application/config/version"), 22, UI.MUTED))
 	_refresh_badges()
+	var snap := GameData.load_resume()
+	if not snap.is_empty() and not _resume_prompted:
+		_resume_prompted = true
+		await UI.wait(self, 0.5)
+		if not _interacted and Router.modal_stack.is_empty() and not Router.is_busy():
+			_resume_prompt(int(snap["level"]), int(snap.get("moves", 0)))
+		return
 	if bool(GameData.daily_status()["can_claim"]) and not _daily_prompted:
 		_daily_prompted = true
 		await UI.wait(self, 0.7)
@@ -63,6 +71,19 @@ func _item(row: HBoxContainer, icon: String, title: String, col: Color, key: Str
 func _refresh_badges() -> void:
 	_daily_dot.count = 1 if bool(GameData.daily_status()["can_claim"]) else 0
 	_ach_dot.count = GameData.claimable_achievements()
+
+
+## Offered once per launch when the app was closed in the middle of a level.
+func _resume_prompt(lv: int, moves_left: int) -> void:
+	var m := Modal.open(self, "Unfinished Level")
+	var ic := Icon.make("play", 110)
+	ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	m.box.add_child(ic)
+	m.add_text("Level %d is waiting with %d moves left." % [lv, moves_left], 28, UI.MUTED)
+	m.add_button("Continue Level %d" % lv, UI.GREEN, func() -> void:
+		GameData.current_level = lv
+		Router.go("game"), "play")
+	m.add_button("Later", UI.GREY, m.close)
 
 
 func _daily_prompt() -> void:

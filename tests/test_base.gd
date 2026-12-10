@@ -26,14 +26,22 @@ func secs(t: float) -> void:
 ## Keeps the runner alive across Router scene changes, and switches to a
 ## throwaway save file so tests never touch the player's real progress.
 func detach_from_scene() -> void:
-	GameData.save_path = "user://test_save.json"
-	DirAccess.remove_absolute(GameData.save_path)
+	GameData.save_path = "user://bp_tests_save.json"
+	wipe_test_save()
 	GameData.load_game()
 	var dummy := Node.new()
 	get_tree().root.add_child.call_deferred(dummy)
 	await frames(2)
 	get_tree().current_scene = dummy
 	await frames(3)
+
+
+## Removes the test save and every companion file (backup, temp, resume).
+func wipe_test_save() -> void:
+	var p := GameData.save_path
+	for f in [p, p + ".bak", p + ".tmp", p + ".corrupt", GameData.resume_path(), GameData.resume_path() + ".tmp"]:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(f)
 
 
 ## Navigates and waits until the fade transition has fully finished.
