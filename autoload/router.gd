@@ -11,6 +11,7 @@ const SCENES := {
 	"shop": "res://scenes/shop.tscn",
 	"daily": "res://scenes/daily_rewards.tscn",
 	"achievements": "res://scenes/achievements.tscn",
+	"event": "res://scenes/event.tscn",
 }
 ## Screens a secondary screen (shop, daily, achievements) can return to.
 const HUBS := ["menu", "levels"]

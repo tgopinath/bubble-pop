@@ -40,6 +40,7 @@ godot --headless --path . res://tests/phase7_test.tscn
 godot --headless --path . res://tests/phase8_test.tscn
 godot --headless --path . res://tests/phase9_test.tscn
 godot --headless --path . res://tests/resume_test.tscn
+godot --headless --path . res://tests/event_test.tscn
 ```
 
 Or all of them: `for t in 1 2 3 4 5 6 7 9; do godot --headless --path . res://tests/phase${t}_test.tscn || echo "phase $t FAILED"; done`
@@ -59,6 +60,8 @@ The exit code is 0 when every check passes. Tests use a throwaway save (`user://
 * **Phase 7** (52 checks): the versioned, checksummed file format. A full round trip of progress, stars, best scores, coins, boosters, settings, daily streak, achievements and stats. No temp file left, backup kept, sequence numbers. Recovery from a garbage, truncated, hand-edited or empty save, and from every copy damaged. Crashes mid-save (before the rename, between the renames, a half-written temp file). v1 → v2 migration, a save from a newer version, sanitising out-of-range or wrongly typed values. Daily rewards offline, including a clock set back. A settings toggle saved to disk.
 
 * **Level resume** (17 checks, `resume_test`): backgrounding mid-level writes a snapshot, and reopening restores moves, score, every bubble and a loaded booster (not charged twice). Welcome Back offers Continue or Restart. Restart and winning clear the snapshot, starting another level abandons it, and damaged or junk snapshots are handled safely. The main menu offers "Continue Level N".
+
+* **Weekly event** (20 checks, `event_test`): Monday-to-Sunday weeks, days left, seasonal names, five distinct already-opened levels that stay fixed all week and change the next, a win in the game counting, the chest opening once, progress surviving a reload, and the event screen.
 
 * **Phase 8** (38 checks): the test store and catalogue (no ad products). Every product grants the right items, saved straight away. A one-time pack is owned, leaves the shop and can't be bought twice. The same purchase token is never granted twice, and a double tap opens one purchase. Cancelled, failed and offline purchases grant nothing and explain why. A pending payment is delivered once it clears. Restoring after a reinstall marks a one-time pack owned without granting it again. Reset Progress keeps purchases, and purchase records are validated on load. Shop UI: prices, test-store label, Thank You dialog. A release build without the plugin hides real-money items. The Google Play paths run against a fake BillingClient: connect, localised prices, purchase → grant → consume, one-time → acknowledge, cancel, already-owned → restore, pending skipped on startup, offline reconnect.
 
@@ -145,6 +148,7 @@ Tap one to load it in place of your current shot (the current shot moves to "nex
 | Level map | 10 worlds × 30 levels, star totals per world, locks, scrolls to your current level, preview card before playing |
 | Gameplay | Pause (resume, restart, music and sound toggles, quit), level-complete (animated stars, coins, new best), out-of-moves |
 | Shop | Buy each power bubble, or a Power Pack of one of each, with coins |
+| Weekly event | Five levels picked for the week (the same on every device, from levels already opened) under a seasonal name: Pongal Harvest, Puthandu Fest, Monsoon Splash, Festival of Lights, Margazhi Kolam and so on. Win all five before Sunday ends to open a chest (600 coins and one of each power bubble). Fully offline |
 | Daily rewards | 7-day streak calendar; missing a day restarts it; countdown to the next reward |
 | Achievements | 15 goals with progress bars and coin rewards |
 | Settings | Music and sound toggles with volume, vibration, screen shake, full aim guide, colour-blind symbols, reset progress, about and credits |

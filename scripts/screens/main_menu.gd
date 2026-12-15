@@ -6,6 +6,7 @@ static var _resume_prompted := false
 
 var _daily_dot: BadgeDot
 var _ach_dot: BadgeDot
+var _event_dot: BadgeDot
 var _interacted := false
 
 
@@ -30,11 +31,12 @@ func _ready() -> void:
 
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 22)
+	row.add_theme_constant_override("separation", 14)
 	v.add_child(row)
 	_daily_dot = _item(row, "gift", "Daily", UI.PINK, "daily")
 	_item(row, "cart", "Shop", UI.AMBER, "shop")
 	_ach_dot = _item(row, "trophy", "Awards", UI.PURPLE, "achievements")
+	_event_dot = _item(row, "star", "Event", UI.GREEN, "event")
 	_item(row, "gear", "Settings", UI.BLUE, "settings")
 	v.add_child(UI.expand())
 	v.add_child(UI.label("v%s  ·  plays offline" % ProjectSettings.get_setting("application/config/version"), 22, UI.MUTED))
@@ -75,6 +77,8 @@ func _item(row: HBoxContainer, icon: String, title: String, col: Color, key: Str
 func _refresh_badges() -> void:
 	_daily_dot.count = 1 if bool(GameData.daily_status()["can_claim"]) else 0
 	_ach_dot.count = GameData.claimable_achievements()
+	var ev := GameData.event_status()
+	_event_dot.count = 1 if bool(ev["complete"]) and not bool(ev["claimed"]) else 0
 
 
 ## Offered once per launch when the app was closed in the middle of a level.

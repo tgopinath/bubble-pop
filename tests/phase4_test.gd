@@ -45,12 +45,12 @@ func _press(node: Control, at: Vector2 = Vector2(10, 10), move_to: Vector2 = Vec
 
 func _navigation() -> void:
 	var menu: Node = await goto("menu")
-	ok(menu != null and menu.name == "MainMenu" and menu.find_children("*", "BadgeDot", true, false).size() == 4, "main menu builds with its four hub buttons")
+	ok(menu != null and menu.name == "MainMenu" and menu.find_children("*", "BadgeDot", true, false).size() == 5, "main menu builds with its five hub buttons")
 	await secs(0.9) # the daily prompt may open
 	for m in Router.modal_stack.duplicate():
 		m.close()
 	await secs(0.3)
-	var expect := {"daily": "DailyRewards", "shop": "Shop", "achievements": "Achievements", "settings": "Settings", "levels": "LevelSelect"}
+	var expect := {"event": "WeeklyEvent", "daily": "DailyRewards", "shop": "Shop", "achievements": "Achievements", "settings": "Settings", "levels": "LevelSelect"}
 	for key in expect.keys():
 		var s: Node = await goto(key)
 		ok(s.name == expect[key], "%s screen opens" % key)

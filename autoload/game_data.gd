@@ -88,6 +88,8 @@ func _defaults() -> Dictionary:
 		"stats": {},
 		"ach": {},
 		"daily": {"last": "", "streak": 0},
+		# weekly event: week number (days since epoch of its Monday / 7) and levels won that week
+		"event": {"week": -1, "done": [], "claimed": false},
 		# in-app purchases: tokens already granted (so a purchase is never
 		# granted twice) and one-time products the player owns
 		"iap": {"granted": [], "owned": []},
@@ -228,6 +230,20 @@ func _sanitize() -> void:
 		daily["last"] = last if _valid_date(last) else ""
 		daily["streak"] = clampi(_as_int(src_d.get("streak"), 0), 0, 100000)
 	data["daily"] = daily
+	var ev := {"week": -1, "done": [], "claimed": false}
+	var src_e: Variant = data.get("event")
+	if src_e is Dictionary:
+		ev["week"] = clampi(_as_int((src_e as Dictionary).get("week"), -1), -1, 1000000)
+		var dn: Variant = (src_e as Dictionary).get("done")
+		if dn is Array:
+			for x in dn:
+				var lv := _as_int(x, 0)
+				if lv >= 1 and lv <= MAX_LEVEL and not (ev["done"] as Array).has(lv):
+					(ev["done"] as Array).append(lv)
+		ev["claimed"] = bool((src_e as Dictionary).get("claimed", false)) == true
+		if (src_e as Dictionary).has("open"):
+			ev["open"] = clampi(_as_int((src_e as Dictionary).get("open"), 1), 1, MAX_LEVEL)
+	data["event"] = ev
 	var iap := {"granted": [], "owned": []}
 	var src_i: Variant = data.get("iap")
 	if src_i is Dictionary:
@@ -423,6 +439,7 @@ func complete_level(level: int, stars: int, score: int) -> int:
 	if level >= unlocked() and level < MAX_LEVEL:
 		data["unlocked"] = level + 1
 	add_stat("levels_won", 1)
+	event_level_won(level)
 	add_coins(reward) # also saves
 	return reward
 
@@ -519,6 +536,87 @@ func claim_achievement(id: String) -> int:
 			add_coins(int(a["reward"]))
 			return int(a["reward"])
 	return 0
+
+
+# ---------------------------------------------------------------- weekly event
+## Five levels a week, picked the same way on every device from the levels the
+## player has already opened, with a seasonal name. Win all five for a chest.
+const EVENT_SIZE := 5
+const EVENT_REWARD := {"coins": 600, "bomb": 1, "rainbow": 1, "lightning": 1, "fire": 1, "icon": "gift", "label": "600 coins + 4 power bubbles"}
+## Seasons by month (Pongal falls in January, Puthandu on 14 April, Deepavali in October or November).
+const SEASONS := ["Pongal Harvest", "Spring Bloom", "Spring Bloom", "Puthandu Fest", "Summer Splash", "Monsoon Splash",
+	"Monsoon Splash", "Monsoon Splash", "Monsoon Splash", "Festival of Lights", "Festival of Lights", "Margazhi Kolam"]
+
+
+## Week number of the given date (weeks start on Monday).
+static func week_of(date: String) -> int:
+	# 1 Jan 1970 was a Thursday, so shift by 3 days to make weeks start on Monday
+	return int(floor((_day_number(date) + 3) / 7.0))
+
+
+static func season_of(date: String) -> String:
+	var m := clampi(int(date.substr(5, 2)), 1, 12)
+	return SEASONS[m - 1]
+
+
+## Days left in the event week, counting today.
+static func event_days_left(date: String) -> int:
+	return (week_of(date) + 1) * 7 - 3 - _day_number(date)
+
+
+## The five event levels for a week, given how far the player has got.
+static func event_levels_for(week: int, open: int) -> Array:
+	var pool := clampi(open, EVENT_SIZE, MAX_LEVEL)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = week * 2654435761 + 97
+	var out: Array = []
+	var guard := 0
+	while out.size() < EVENT_SIZE and guard < 500:
+		guard += 1
+		var lv := rng.randi_range(1, pool)
+		if not out.has(lv):
+			out.append(lv)
+	out.sort()
+	return out
+
+
+## {week, season, levels, done, days_left, complete, claimed}
+func event_status(today: String = "") -> Dictionary:
+	if today == "":
+		today = Time.get_date_string_from_system()
+	var wk := week_of(today)
+	var ev: Dictionary = data["event"]
+	if int(ev["week"]) != wk:
+		# a new week: pick levels from what is open now and keep them all week
+		ev["week"] = wk
+		ev["done"] = []
+		ev["claimed"] = false
+		ev["open"] = unlocked()
+	var levels := event_levels_for(wk, int(ev.get("open", unlocked())))
+	var done: Array = []
+	for lv in levels:
+		if (ev["done"] as Array).has(lv):
+			done.append(lv)
+	return {"week": wk, "season": season_of(today), "levels": levels, "done": done,
+		"days_left": event_days_left(today), "complete": done.size() == levels.size(), "claimed": bool(ev["claimed"])}
+
+
+func event_level_won(level: int, today: String = "") -> void:
+	var st := event_status(today)
+	if (st["levels"] as Array).has(level) and not (data["event"]["done"] as Array).has(level):
+		(data["event"]["done"] as Array).append(level)
+
+
+## Grants the chest once per week when all five are won. Returns the reward or {}.
+func claim_event(today: String = "") -> Dictionary:
+	var st := event_status(today)
+	if not st["complete"] or st["claimed"]:
+		return {}
+	data["event"]["claimed"] = true
+	grant(EVENT_REWARD)
+	add_stat("events_won", 1)
+	save_game()
+	return EVENT_REWARD
 
 
 # ---------------------------------------------------------------- daily rewards
