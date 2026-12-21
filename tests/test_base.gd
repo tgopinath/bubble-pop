@@ -27,6 +27,7 @@ func secs(t: float) -> void:
 ## throwaway save file so tests never touch the player's real progress.
 func detach_from_scene() -> void:
 	GameData.save_path = "user://test_save.json"
+	GameData.story_cards = false # story_test switches them back on
 	clear_test_save()
 	GameData.load_game()
 	var dummy := Node.new()

@@ -1,12 +1,28 @@
 extends Control
-## Level map: 10 themed worlds x 30 levels, scrolls to the current level.
+## Level map: worlds of 30 levels (one story chapter each), shown a page of
+## ten worlds (300 levels) at a time so 2,100 levels stay light. Opens on the
+## page with the current level and scrolls to it.
 
 const WORLDS := ["Candy Shore", "Lagoon Lights", "Coral Caves", "Mint Meadows", "Sunset Peaks",
 		"Frost Hollow", "Lava Lane", "Starfall Sky", "Neon Reef", "Cosmic Crown"]
 const PER_WORLD := 30
+const PAGE_WORLDS := 10
+static var page := -1 # remembered while the app runs; -1 = the current level's page
 
 var _scroll: ScrollContainer
 var _current: LevelNode
+var _page_lbl: Label
+var _turning := false
+
+
+static func pages() -> int:
+	return ceili(GameData.MAX_LEVEL / float(PER_WORLD * PAGE_WORLDS))
+
+
+static func world_name(w: int) -> String:
+	if w < WORLDS.size():
+		return WORLDS[w]
+	return "%s Village" % Story.season_of(w)["name"]
 
 
 func _ready() -> void:
@@ -15,6 +31,28 @@ func _ready() -> void:
 	bar.add_child(CoinPill.new())
 	v.add_child(bar)
 	v.add_child(UI.label("%d / %d stars collected" % [GameData.total_stars(), GameData.MAX_LEVEL * 3], 26, UI.MUTED))
+	var unlocked := GameData.unlocked()
+	if page < 0:
+		page = LevelGen.world_of(unlocked) / PAGE_WORLDS
+	page = clampi(page, 0, pages() - 1)
+	var nav := HBoxContainer.new()
+	nav.alignment = BoxContainer.ALIGNMENT_CENTER
+	nav.add_theme_constant_override("separation", 16)
+	var prev := UI.icon_button("back", UI.CARD_LIGHT, 72.0)
+	prev.name = "PrevPage"
+	prev.disabled = page == 0
+	prev.pressed.connect(func() -> void: turn_page(-1))
+	nav.add_child(prev)
+	var first_lv := page * PAGE_WORLDS * PER_WORLD + 1
+	_page_lbl = UI.label("Levels %d - %d" % [first_lv, mini(first_lv + PAGE_WORLDS * PER_WORLD - 1, GameData.MAX_LEVEL)], 28, UI.TEXT)
+	_page_lbl.custom_minimum_size.x = 320
+	nav.add_child(_page_lbl)
+	var nxt := UI.icon_button("next", UI.CARD_LIGHT, 72.0)
+	nxt.name = "NextPage"
+	nxt.disabled = page >= pages() - 1
+	nxt.pressed.connect(func() -> void: turn_page(1))
+	nav.add_child(nxt)
+	v.add_child(nav)
 
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -25,8 +63,8 @@ func _ready() -> void:
 	list.add_theme_constant_override("separation", 22)
 	_scroll.add_child(list)
 
-	var unlocked := GameData.unlocked()
-	for w in WORLDS.size():
+	var w_end := mini((page + 1) * PAGE_WORLDS, LevelGen.world_of(GameData.MAX_LEVEL) + 1)
+	for w in range(page * PAGE_WORLDS, w_end):
 		var first := w * PER_WORLD + 1
 		var last := first + PER_WORLD - 1
 		list.add_child(_world_header(w, first, last, unlocked))
@@ -63,14 +101,36 @@ func _world_header(w: int, first: int, last: int, unlocked: int) -> PanelContain
 	h.add_child(ic)
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_child(UI.label("World %d  ·  %s" % [w + 1, WORLDS[w]], 30, UI.TEXT, HORIZONTAL_ALIGNMENT_LEFT))
-	vb.add_child(UI.label("Levels %d - %d" % [first, last], 22, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
+	vb.add_child(UI.label("World %d  ·  %s" % [w + 1, world_name(w)], 30, UI.TEXT, HORIZONTAL_ALIGNMENT_LEFT))
+	var f := Story.friend_label(w)
+	vb.add_child(UI.label("Levels %d - %d  ·  %s" % [first, last, ("%s is free" % Story.friend(w)["name"]) if GameData.friend_freed(w) else "free " + f],
+			22, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
 	h.add_child(vb)
 	var got := 0
 	for n in range(first, last + 1):
 		got += GameData.stars_for(n)
 	h.add_child(UI.label("%d / %d" % [got, PER_WORLD * 3], 26, UI.GOLD))
 	return card
+
+
+func current_page() -> int:
+	return page
+
+
+func turn_page(d: int) -> void:
+	var np := clampi(page + d, 0, pages() - 1)
+	if np == page:
+		return
+	page = np
+	_turning = true
+	Router.reload_current()
+
+
+## Leaving the map (to play, the menu, the shop...) forgets a manually turned
+## page, so the map always reopens on the current level.
+func _exit_tree() -> void:
+	if not _turning:
+		page = -1
 
 
 func _choose(n: int) -> void:

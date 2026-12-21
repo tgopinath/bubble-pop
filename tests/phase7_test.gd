@@ -188,7 +188,7 @@ func _migration() -> void:
 	ok(bool(GameData.setting("shake")), "v1 migration adds the new screen-shake setting (on)")
 	ok(GameData.ach_state(GameData.ACHIEVEMENTS[0]) == "claimed" and int(GameData.data["daily"]["streak"]) == 3, "v1 save loads: achievements and daily streak kept")
 	GameData.save_game()
-	ok(FileAccess.get_file_as_string(GameData.save_path).begins_with(GameData.HEADER_TAG + " 2 "), "v1 save is rewritten in the v2 format")
+	ok(FileAccess.get_file_as_string(GameData.save_path).begins_with("%s %d " % [GameData.HEADER_TAG, GameData.SAVE_VERSION]), "v1 save is rewritten in the current format")
 
 	# a save from a future version still loads what it understands
 	_fresh()
@@ -213,8 +213,8 @@ func _sanitize() -> void:
 	}
 	_write(GameData.save_path, JSON.stringify(bad))
 	GameData.load_game()
-	ok(GameData.coins() == 0 and GameData.unlocked() == 300, "out-of-range coins and level are clamped")
-	ok(GameData.stars_for(1) == 3 and GameData.stars_for(2) == 0 and GameData.stars_for(3) == 0 and (GameData.data["stars"] as Array).size() == 301, "star ratings are clamped to 0-3 and padded to 300 levels")
+	ok(GameData.coins() == 0 and GameData.unlocked() == GameData.MAX_LEVEL, "out-of-range coins and level are clamped")
+	ok(GameData.stars_for(1) == 3 and GameData.stars_for(2) == 0 and GameData.stars_for(3) == 0 and (GameData.data["stars"] as Array).size() == GameData.MAX_LEVEL + 1, "star ratings are clamped to 0-3 and padded to every level")
 	ok(GameData.booster_count("bomb") == 0 and GameData.booster_count("rainbow") == GameData.MAX_BOOSTERS
 			and not (GameData.data["boosters"] as Dictionary).has("ufo"), "booster counts are sanitised and unknown kinds dropped")
 	ok(GameData.best(1) == 0 and GameData.best(2) == 500 and GameData.stat("levels_won") == 0, "scores and stats are coerced to integers")

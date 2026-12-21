@@ -36,8 +36,8 @@ func _all_levels_valid() -> void:
 			if col >= 0:
 				colored += 1
 				per_color[col] += 1
-			elif int(e[3]) != GC.Sp.STONE:
-				note.call("colourless bubble that isn't a stone", n)
+			elif int(e[3]) != GC.Sp.STONE and not (int(e[3]) == GC.Sp.CAGE and n % 30 == 0):
+				note.call("colourless bubble that isn't a stone (or a chapter finale's caged friend)", n)
 			if bool(e[4]):
 				stars += 1
 				if col < 0:

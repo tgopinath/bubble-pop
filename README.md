@@ -16,6 +16,10 @@ A premium bubble shooter for Android, built with **Godot 4.7** and **GDScript** 
 | 8 | Monetization: in-app purchases (no ads) | ✅ Done, tested (store plugin install pending, see below) |
 | 9 | Performance (pooling, budget devices) | ✅ Done, tested |
 | 10 | Testing and Android APK | ✅ Done — signed release APK (v1.2.0) |
+| 11 | Story and rescue theme (70 chapters, caged animal friends, story cards) | ✅ Done, tested (not yet in an APK) |
+| 12 | Home rebuilding (25 build steps paid with stars) | ✅ Done, tested (not yet in an APK) |
+| 13 | 2,100 levels (1,800 generated, each proven clearable) | ✅ Done, tested (not yet in an APK) |
+| 14 | On-device leaderboards (per level and weekly, pass-the-phone players) | ✅ Done, tested (not yet in an APK) |
 
 There are **no ads** of any kind: no ad SDKs, ad slots or placeholders. Coins are earned by playing (level wins, achievements, daily rewards) and can also be bought as optional coin packs and power-bubble bundles through Google Play (Phase 8).
 
@@ -41,9 +45,13 @@ godot --headless --path . res://tests/phase8_test.tscn
 godot --headless --path . res://tests/phase9_test.tscn
 godot --headless --path . res://tests/resume_test.tscn
 godot --headless --path . res://tests/event_test.tscn
+godot --headless --path . res://tests/story_test.tscn
+godot --headless --path . res://tests/home_test.tscn
+godot --headless --path . res://tests/levels_test.tscn        # ~30 s: replays all 1,800 proofs
+godot --headless --path . res://tests/leaderboard_test.tscn
 ```
 
-Or all of them: `for t in 1 2 3 4 5 6 7 9; do godot --headless --path . res://tests/phase${t}_test.tscn || echo "phase $t FAILED"; done`
+Or all of them: `for t in phase1 phase2 phase3 phase4 phase5 phase6 phase7 phase8 phase9 resume event story home levels leaderboard; do godot --headless --path . res://tests/${t}_test.tscn || echo "$t FAILED"; done`
 
 The exit code is 0 when every check passes. Tests use a throwaway save (`user://test_save.json`), never your real progress.
 
@@ -53,7 +61,7 @@ The exit code is 0 when every check passes. Tests use a throwaway save (`user://
 
 * **Phase 4** (52 checks): the bundled font, navigation to and back from every screen (including returning to the map that opened the shop). Level map: 300 nodes, locks, current level, tap vs drag-to-scroll, preview card, Play. Settings: toggles switch the audio buses, sliders, reset keeps settings. Shop purchases and the can't-afford dialog. Daily streak date logic (same day, next day, missed day, 7-day loop across a month boundary) and the daily screen. Achievement unlock, claim and no double claim. Results star row and the pause sound toggle.
 
-* **Phase 5** (17 checks): every one of the 300 levels is valid (inside the grid, nothing hanging loose at the start, at least 12 coloured bubbles, at most 10 rows, moves in range, star thresholds rising, a reachable goal, room for both barriers). All 12 formations and 4 goal types appear, there's a boss every 10th level, every budget covers its playtested need, and the move margin tightens world by world. Score, collect and free-the-stars goals each win in the real game.
+* **Phase 5** (17 checks): every one of the 300 hand levels is valid (inside the grid, nothing hanging loose at the start, at least 12 coloured bubbles, at most 10 rows, moves in range, star thresholds rising, a reachable goal, room for both barriers). All 12 formations and 4 goal types appear, there's a boss every 10th level, every budget covers its playtested need, and the move margin tightens world by world. Score, collect and free-the-stars goals each win in the real game.
 
 * **Phase 6** (40 checks): all 18 sound effects exist and aren't clipped, the win/lose jingles. Music: both tracks render, loop over the whole track, are deterministic, are cached in `user://`, loop seamlessly and have headroom; menu screens play the menu track and gameplay the game track, with one player left after the crossfade. The Music, Sound, Vibration and Screen shake settings each switch their feature off and on. In a live level: pops burst sparks and play pops, a second match in a row shows the combo callout and the score popup, effects end and the effects layer goes back to sleep, a bomb explodes and shakes the screen (capped, settles, off when the setting is off), lightning draws its beam, wall bounces and drops play their sounds, a win rains confetti with the jingle, a loss plays the lose sound and flashes.
 
@@ -65,9 +73,17 @@ The exit code is 0 when every check passes. Tests use a throwaway save (`user://
 
 * **Phase 8** (38 checks): the test store and catalogue (no ad products). Every product grants the right items, saved straight away. A one-time pack is owned, leaves the shop and can't be bought twice. The same purchase token is never granted twice, and a double tap opens one purchase. Cancelled, failed and offline purchases grant nothing and explain why. A pending payment is delivered once it clears. Restoring after a reinstall marks a one-time pack owned without granting it again. Reset Progress keeps purchases, and purchase records are validated on load. Shop UI: prices, test-store label, Thank You dialog. A release build without the plugin hides real-money items. The Google Play paths run against a fake BillingClient: connect, localised prices, purchase → grant → consume, one-time → acknowledge, cancel, already-owned → restore, pending skipped on startup, offline reconnect.
 
+* **Story** (31 checks, `story_test`): 70 chapters with 70 different friends, all six Tamil seasons and all 14 animals, the text is original (no rival characters). Every chapter finale cages that chapter's friend and names it in the goal. All friends draw in code, caged and free. Level 1 opens with the chapter 1 card, then the level intro; seen cards stay seen after a reload and never show mid-chapter. Winning level 30 frees the friend and shows the closing card once; a generated finale is won by dropping just the cage. The story book lists the chapters reached and replays cards. A v1.2.0 (v2) save upgrades to 2,100 levels with past cards marked seen.
+
+* **Home** (19 checks, `home_test`): 25 steps in 5 areas with rising costs, a new player can't build, building spends stars, steps go in order, every step can be built, finished areas stop, saved and reloaded, hand-edited data cleaned, Reset Progress resets the home. The Home screen's Build button rebuilds and redraws, and the menu badge shows when a step is affordable.
+
+* **Levels** (23 checks, `levels_test`): at least 2,000 levels, levels 1-300 unchanged from v1.2.0 (checked against digests in `tests/hand_levels_v1.json`; the ten chapter finales only swap one bubble for the friend's cage), deterministic generation, all 2,100 levels valid (grid, connectivity, goals, cages, moves 10-75, stars), generated levels use every formation and goal with a difficulty ramp inside each chapter. **Every generated level's recorded winning run is replayed** through the real Board and must win within the level's moves. The paged level map, a generated level in the game, and winning level 2,100 by dropping its cage.
+
+* **Leaderboards** (28 checks, `leaderboard_test`): players (trimmed and cleaned names, no duplicates, up to 8, switch, remove), level tables (best per player, ranks), weekly tables (sum of each player's best per level, a new week starts empty, 8 weeks kept), save round trip and junk data cleaned, Reset Progress keeps names but clears scores. The screen's tabs, adding a player from the screen, a refused duplicate, and the "#1 on this level" line on the level-complete card.
+
 * **Phase 9** (17 checks): GL Compatibility and ETC2/ASTC. The bubble pool is reused across reloads, drops and shots. The particle pool is capped and never adds nodes, and a full pool updates within a frame. Board bubbles, the board and the effects layer stop processing when idle. Aiming for 120 frames creates no objects. Effects scale down after sustained slow frames. Node count stays flat across level restarts, and on the level map only the current one of 300 nodes animates.
 
-To see every menu screen with sample progress: `godot --path . res://tests/screens_tour.tscn -- screen=shop` (or `menu`, `levels`, `daily`, `achievements`, `settings`, `preview`).
+To see every menu screen with sample progress: `godot --path . res://tests/screens_tour.tscn -- screen=shop` (or `menu`, `levels`, `daily`, `achievements`, `settings`, `preview`, `village`, `story`, `scores`, `storycard`).
 
 To look at a level, record a quick tour (aims, loads a bomb, fires):
 
@@ -92,12 +108,16 @@ scripts/game/        Gameplay
   shooter.gd         Launcher, dotted trajectory, landing ghost, next-bubble preview
   game_hud.gd        Moves badge, score/star bar, objective, swap hotspot, booster bar
   blocker.gd         Moving barrier obstacle (circle-vs-rect deflection)
-  level_gen.gd       Deterministic level generator
+  level_gen.gd       Deterministic level generator (300 hand levels + generated levels to 2,100)
+  level_check.gd     Headless solver/checker: bot player, proof record + replay
+  story.gd           Story text, chapters, seasons, friends, friend + cage drawing
+  home.gd            Home rebuilding steps and the vector home scene
   fx.gd              Pooled effects: sparks, confetti, shockwaves, lightning beam, flash, score popups, combo banner
   game.gd            Gameplay state machine: aim → fly → resolve → win/lose
 scripts/ui/          Reusable UI kit: UI factory, AnimButton, Icon, Modal, NavyBackground, BubbleLogo,
                      StarRow, ToggleSwitch, CoinPill, LevelNode, BadgeDot
-scripts/screens/     splash, main_menu, level_select, settings, shop, daily_rewards, achievements
+scripts/screens/     splash, main_menu, level_select, settings, shop, daily_rewards, achievements,
+                     event, story (story book), village (home), scores (leaderboards)
 assets/              Optional drop-in overrides (see below)
 tests/               Integration tests, run as scenes
 ```
@@ -145,17 +165,53 @@ Tap one to load it in place of your current shot (the current shot moves to "nex
 |---|---|
 | Splash | Animated logo while bubble art and sounds are prepared |
 | Main menu | Play, coins, and the Daily, Shop, Awards and Settings hub, with red dots when something is claimable. Offers the daily reward once per session |
-| Level map | 10 worlds × 30 levels, star totals per world, locks, scrolls to your current level, preview card before playing |
+| Level map | 70 worlds × 30 levels in pages of 10 worlds, star totals per world, the friend each world rescues, locks, opens on your current level's page and scrolls to it, preview card before playing |
 | Gameplay | Pause (resume, restart, music and sound toggles, quit), level-complete (animated stars, coins, new best), out-of-moves |
 | Shop | Buy each power bubble, or a Power Pack of one of each, with coins |
 | Weekly event | Five levels picked for the week (the same on every device, from levels already opened) under a seasonal name: Pongal Harvest, Puthandu Fest, Monsoon Splash, Festival of Lights, Margazhi Kolam and so on. Win all five before Sunday ends to open a chest (600 coins and one of each power bubble). Fully offline |
 | Daily rewards | 7-day streak calendar; missing a day restarts it; countdown to the next reward |
 | Achievements | 15 goals with progress bars and coin rewards |
+| Story | The story book: every chapter reached, its season and friend (caged or free); tap Read to replay its cards |
+| Home | Spend stars on Kayal's home: 25 build steps over five areas, drawn as a little village scene that fills in |
+| Scores | On-device leaderboards: who's playing, This Week and By Level tables |
 | Settings | Music and sound toggles with volume, vibration, screen shake, full aim guide, colour-blind symbols, reset progress, about and credits |
+
+## Story: the bubble storm of Thenkoodu
+
+An original story (no characters from other games). A wild bubble storm has swept over **Thenkoodu**, a small Tamil village, and its animal friends are floating away inside giant bubbles. **Kayal** takes her grandfather's old bubble launcher to bring them all home, through the six Tamil seasons (Ilavenil, Muthuvenil, Kaar, Kuthir, Munpani, Pinpani).
+
+* **70 chapters**, one per world of 30 levels. Each chapter rescues a different friend: 14 animals (calf, parrot, peacock, goat kid, squirrel, kitten, puppy, baby elephant, hen, rabbit, tortoise, myna, little monkey, duckling) with 35 Tamil names, so all 70 differ.
+* **The rescue level**: every chapter's last level (30, 60, ... 2,100) holds the friend in a **caged bubble**. A cage can't be matched: clear what holds it up so it drops (a bomb blast frees it too). On the hand levels the goal stays "clear the board" (the cage falls with it); on generated finales the goal is **"Drop the cage to free <name>"**, and the level is won the moment the cage falls.
+* **Story cards**: a chapter's opening card (season, the trapped friend, where they were seen; chapter 1 adds the prologue) shows before its first level, once. Its closing card shows after the finale is won for the first time. The **Story** screen replays them.
+* **All art is drawn in code** (`Story.draw_friend`, `Story.draw_cage`): simple vector faces, ears, beaks and trunks, and wooden cage bars over a bubble.
+
+## Home rebuilding
+
+Stars earned in levels rebuild Kayal's family home (`scripts/game/home.gd`), shown on the **Home** screen as a vector scene that fills in step by step, with the sky brightening as the village heals.
+
+| Area | Steps (stars) |
+|---|---|
+| Paati's House | palm fronds 6, mud-brick walls 10, clay-tile roof 16, blue door 20, thinnai porch 24 |
+| Courtyard | level the yard 8, kolam 12, tulsi planter 16, brass lamp 20, swing 24 |
+| Kitchen Garden | beds 10, banana 14, jasmine 18, drumstick tree 22, pumpkin vines 26 |
+| Well and Pond | well wall 12, pulley 16, lotus pond 20, stepping stones 24, stone bench 28 |
+| Cattle Shed | bamboo frame 12, palm thatch 18, hay 22, water trough 26, bells and marigolds 30 |
+
+25 steps, 454 stars in all. Steps go in order within an area; areas can be built in any order. Stars are never taken from your level ratings: the home spends "stars earned minus stars already spent". Saved straight away in the save file (works offline); Reset Progress resets it.
+
+## Leaderboards (on the device, no server)
+
+For families sharing one phone. **Who's playing** (Scores screen → Switch) holds up to 8 player names; add, switch or remove players there. Every level win is recorded for whoever is playing:
+
+* **By Level**: each player's best score on that level, best first (top 10).
+* **This Week**: Monday to Sunday, each player's points = the sum of their best score on every level they won that week. The last 8 weeks are kept.
+* The level-complete card shows "<name> · #N on this level".
+
+Level progress (unlocked levels, stars, coins) is shared by everyone on the phone; the tables are per player. Reset Progress keeps the names but clears the scores.
 
 ## Levels and difficulty
 
-All 300 levels come from `LevelGen.generate(n)`, which is deterministic: level 57 is the same board on every device, every time. There are no level files to ship.
+There are **2,100 levels**. The first **300 are the hand-tuned campaign** and come first, unchanged from v1.2.0 apart from the caged friend on each chapter finale. Levels **301-2,100 are generated** (see "Generated levels" below). All of them come from `LevelGen.generate(n)`, which is deterministic: level 57 is the same board on every device, every time.
 
 * **Formations (12):** full block, funnel, diamond, columns, sieve, snake channel, twin towers, ring, arch, scattered, hourglass, staircase. They unlock gradually over the first ~90 levels.
 * **Goals:**
@@ -166,7 +222,7 @@ All 300 levels come from `LevelGen.generate(n)`, which is deterministic: level 5
 * **Progression:**
   * Colours go from 3 to 6. Hazards arrive at fixed levels (see the table above).
   * Each block of ten ramps up to a **boss level** (every 10th), followed by an easier breather level.
-  * 10 worlds of 30 levels each.
+  * 10 worlds of 30 levels each (the hand campaign), then 60 generated worlds.
 * **Playtested difficulty curve.** Each level's moves budget is calibrated by simulation, not guessed:
   1. `tests/calibrate_levels.gd` has a bot with casual-player skill play every level with unlimited moves. The bot aims well but makes a deliberate mistake 30% of the time and aims with a slight wobble.
   2. For each level it tries up to 8 seed variants of the same design, and keeps the one whose measured difficulty best fits a target curve. The target rises from ~14 shots at level 1 to ~48 at level 300, with boss levels 25% harder.
@@ -177,6 +233,14 @@ All 300 levels come from `LevelGen.generate(n)`, which is deterministic: level 5
 * **Measured result** (bot makes a mistake 30% of the time, never uses boosters): worlds 1–4 win 87–95%. The move margin over the measured need tightens from 2.4× in world 1 to 1.3× in world 10. Every level's budget covers its playtested need, and the hardest level needs 63 shots.
 * **Balance check:** `godot --headless --path . res://tests/balance_sim.tscn -- runs=2 step=5` reports win rate, moves used and star rates per world.
 
+### Generated levels (301-2,100)
+
+* **Same building blocks**: the 12 formations, colour clustering, stones, bomb and lightning bubbles, barriers, dropping ceilings and all goals. Each chapter borrows its parameters from a difficulty that ramps from mid-game (about level 120) to late game (level 300), with a boss every 10th level and the rescue finale at the end.
+* **Validated clearable, headless**: `tests/calibrate_generated.gd` plays each level with `LevelCheck`, a bot that uses the game's own board, matching, chain reactions, dropping and ceiling drops (30% deliberate mistakes, aim jitter). It tries up to 12 seed variants and keeps one the bot wins twice within 58 shots, preferring the one closest to a target ramp (about 16 shots early in a chapter to 40 at the end). The worse run is the level's measured need; the moves budget is need × 1.25 + 2, plus the usual extra moves for stones, barriers and the dropping ceiling (moving barriers aren't simulated, same as the hand levels).
+* **Proof stored**: the first winning run is saved in `data/gen_levels.json` as its colour seed and every aim angle (two characters per shot). `tests/levels_test.gd` replays all 1,800 runs through `Board.simulate` and checks each one wins within the level's moves. Shot colours in real play are random as usual, so the proof shows each level can be cleared, not that every game will be.
+* **Re-run after changing the generator**: `godot --headless --path . res://tests/calibrate_generated.tscn` (about 70 minutes on one core; pass `-- from=301 to=500 out=/tmp/part.json` to split it across processes and merge the files).
+* **Level map**: pages of 10 worlds (300 levels) with arrows, opening on the page with your current level, so the map never builds 2,100 nodes at once.
+
 ## Sound and effects
 
 * **Sound effects** (all synthesised): shoot, land, pop (pitch rises along a chain), drop, wall bounce, barrier bump, combo (pitch rises with the combo), bomb, lightning, fireball, swap, power-up, ceiling rumble, coin, star, win jingle, lose phrase.
@@ -186,8 +250,9 @@ All 300 levels come from `LevelGen.generate(n)`, which is deterministic: level 5
 
 ## Save data (works fully offline)
 
-* **What's saved**: unlocked level, stars and best score per level, coins, boosters, stats, achievements (ready/claimed), the daily-reward streak and every setting.
-* **Format (v2)**: a header line `#BUBBLEPOP <version> <md5 of body>` followed by the JSON body. The checksum catches truncated, damaged or hand-edited files.
+* **What's saved**: unlocked level, stars and best score per level, coins, boosters, stats, achievements (ready/claimed), the daily-reward streak, story cards seen, home build steps, leaderboard players and tables, and every setting.
+* **Format (v3)**: v3 adds the story, home and leaderboard sections and room for 2,100 levels. A v2 save (v1.2.0) upgrades automatically, with the story cards of chapters already finished marked as seen.
+* **Envelope (since v2)**: a header line `#BUBBLEPOP <version> <md5 of body>` followed by the JSON body. The checksum catches truncated, damaged or hand-edited files.
 * **Crash-safe writes**: the game writes `…json.tmp`, flushes it and reads it back to verify it. It then moves the current save to `…json.bak` and renames the temp file into place. A crash at any point leaves at least one complete copy.
 * **Recovery**: at startup the main file, the backup and any leftover temp file are all verified, and the valid copy with the highest save sequence number wins. A damaged main file is kept as `…json.corrupt`, and the menu tells you the save was restored. If every copy is unreadable the game starts fresh instead of crashing.
 * **Versioning**: `SAVE_VERSION` plus step-by-step migrations (`_migrate`). v1 saves (plain JSON) load and are rewritten as v2. Saves from a newer version load what they can. Every value is type-checked and clamped (`_sanitize`) after loading.

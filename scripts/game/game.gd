@@ -38,6 +38,7 @@ var drop_every := 0
 var drop_counter := 0
 var last_chain := 0
 var collected := 0 # bubbles of the objective colour removed (collect goal)
+var cages_left := 0 # caged friends still on the board (chapter finales)
 
 var proj: Bubble = null
 var proj_dir := Vector2.UP
@@ -113,6 +114,7 @@ func _start_level() -> void:
 	star_thresholds = def["stars"]
 	drop_every = int(def.get("drop_every", 0))
 	drop_counter = drop_every
+	cages_left = board.count_cages()
 	for info in def.get("blockers", []):
 		_spawn_blocker(info)
 	queue.clear()
@@ -564,6 +566,8 @@ func _fx_color(b: Bubble) -> Color:
 			return Color(1.0, 0.5, 0.15)
 		GC.Sp.STONE:
 			return Color(0.6, 0.62, 0.68)
+		GC.Sp.CAGE:
+			return Color(0.85, 0.62, 0.35)
 	return Color.WHITE
 
 
@@ -606,6 +610,7 @@ func _finish_turn() -> void:
 	_refill_queue()
 	_sync_shooter()
 	_update_hud()
+	_check_friend_freed()
 	if _objective_met():
 		_win()
 		return
@@ -629,7 +634,19 @@ func _objective_met() -> bool:
 			return collected >= int(objective["target"]) or board.count_colored() == 0
 		"rescue":
 			return board.count_stars() == 0
+		"friend":
+			return board.count_cages() == 0 or board.count_colored() == 0
 	return false
+
+
+## The chapter's friend drops out of its cage: a little celebration.
+func _check_friend_freed() -> void:
+	if cages_left > 0 and board.count_cages() < cages_left:
+		cages_left = board.count_cages()
+		if cages_left == 0 and def.has("friend"):
+			fx.banner("%s is free!" % str(def["friend"]["name"]), Color(1.0, 0.85, 0.4))
+			fx.confetti(40)
+			Audio.play("powerup")
 
 
 func _stars_for(s: int) -> int:
@@ -643,6 +660,8 @@ func _stars_for(s: int) -> int:
 func _objective_line() -> String:
 	match str(objective["type"]):
 		"clear":
+			if def.has("friend") and board.count_cages() > 0:
+				return "Free %s  ·  %d left" % [str(def["friend"]["name"]), board.count_colored()]
 			return "Clear all  ·  %d left" % board.count_colored()
 		"score":
 			var t := int(objective["target"])
@@ -653,6 +672,9 @@ func _objective_line() -> String:
 		"rescue":
 			var t := int(objective["target"])
 			return "Free stars  ·  %d / %d" % [t - board.count_stars(), t]
+		"friend":
+			var nm := str(def.get("friend", {}).get("name", "friend"))
+			return "Free %s  ·  %s" % [nm, "free!" if board.count_cages() == 0 else "drop the cage"]
 	return ""
 
 
@@ -763,11 +785,19 @@ func _show_complete(stars: int, coins: int, bonus: int, new_best: bool) -> void:
 	m.box.add_child(reward)
 	if new_best:
 		m.add_text("New best score!", 26, UI.GREEN)
+	var rank := GameData.lb_rank(level)
+	if rank > 0:
+		m.add_text("%s  ·  #%d on this level" % [GameData.lb_current(), rank], 24, UI.MUTED)
 	if level < GameData.MAX_LEVEL:
 		m.add_button("Next Level", UI.GREEN, _next_level, "next")
 	var row := m.add_row()
 	m.add_row_button(row, "Replay", UI.BLUE, func() -> void: Router.go("game"), "retry")
 	m.add_row_button(row, "Levels", UI.GREY, func() -> void: Router.go("levels"), "home")
+	# chapter finale won for the first time: the friend's closing story card
+	var ch := Story.chapter_of(level)
+	if Story.is_finale(level) and GameData.story_outro_due(ch):
+		GameData.mark_story_outro(ch)
+		StoryCard.outro(overlay, ch, Story.chapters(GameData.MAX_LEVEL))
 
 
 func _next_level() -> void:
@@ -791,6 +821,14 @@ func _show_failed(reason: String) -> void:
 
 func _show_intro() -> void:
 	state = St.INTRO
+	# a new chapter opens with its story card, once
+	var ch := Story.chapter_of(level)
+	if GameData.story_intro_due(ch) and Story.is_chapter_start(level):
+		GameData.mark_story_intro(ch)
+		var card := StoryCard.intro(overlay, ch)
+		await card.closed
+		if not is_inside_tree():
+			return
 	var m := Modal.open(overlay, "Level %d" % level)
 	m.add_text(LevelGen.objective_text(def), 34, UI.TEXT)
 	m.add_text("%d moves" % moves, 28, UI.MUTED)
@@ -896,11 +934,11 @@ func _restore(snap: Dictionary) -> bool:
 		var sp := int(e[3])
 		if not GC.valid_cell(k) or board.grid.has(k) or col < -1 or col >= GC.COLORS.size():
 			continue
-		if sp < GC.Sp.NONE or sp > GC.Sp.STONE or (col < 0 and sp == GC.Sp.NONE):
+		if sp < GC.Sp.NONE or sp > GC.Sp.CAGE or (col < 0 and sp == GC.Sp.NONE):
 			continue
 		board.add_bubble(k, col, sp, int(e[4]) == 1)
 	board.queue_redraw()
-	if board.count_colored() == 0 and str(objective["type"]) != "rescue":
+	if board.count_colored() == 0 and str(objective["type"]) != "rescue" and str(objective["type"]) != "friend":
 		board.load_level(def)
 		GameData.clear_resume()
 		return false
@@ -909,6 +947,7 @@ func _restore(snap: Dictionary) -> bool:
 	combo = maxi(0, int(snap.get("combo", 0)))
 	shots = maxi(0, int(snap.get("shots", 0)))
 	collected = maxi(0, int(snap.get("collected", 0)))
+	cages_left = board.count_cages()
 	if drop_every > 0:
 		drop_counter = clampi(int(snap.get("drop_counter", drop_every)), 1, drop_every)
 	var q: Variant = snap.get("queue")

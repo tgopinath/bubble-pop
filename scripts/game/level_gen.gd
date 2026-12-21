@@ -1,22 +1,36 @@
 class_name LevelGen
 extends RefCounted
-## Deterministic generator for all 300 levels: the same number always yields
+## Deterministic generator for every level: the same number always yields
 ## the same board. Each level gets a formation, colour clustering, obstacles,
 ## an objective and a moves budget along a world-by-world difficulty curve.
 ## Balance constants below were tuned with tests/balance_sim.gd.
+##
+## Levels 1-300 are the hand-tuned campaign (calibrated per level, see
+## data/level_needs.json). Levels 301-MAX_LEVEL are generated from the same
+## formations at late-game difficulty, each chapter ramping up to its rescue
+## finale. Each generated level was validated clearable by a headless bot
+## (tests/calibrate_generated.gd): data/gen_levels.json holds its measured
+## need and a recorded winning run (colour seed + aim angles) that
+## tests/levels_test.gd replays.
 
-const MAX_LEVEL := 300
+const HAND_LEVELS := 300
+const MAX_LEVEL := 2100
 const PER_WORLD := 30
+const GEN_PATH := "res://data/gen_levels.json"
+const GEN_SLACK := 1.25 # generated budget = measured need x slack + spare
+const GEN_SPARE := 2
+static var _gen: Dictionary = {}
+static var _gen_loaded := false
 const PATTERN_COUNT := 12
 
 # ---- balance (measured with tests/balance_sim.gd, "measure" mode) ----
 ## Shots a decent casual player needs per coloured bubble (75th percentile),
 ## by colour count and objective.
 const NEED := {
-	3: {"clear": 0.30, "score": 0.20, "collect": 0.25, "rescue": 0.25},
-	4: {"clear": 0.40, "score": 0.20, "collect": 0.28, "rescue": 0.25},
-	5: {"clear": 0.67, "score": 0.18, "collect": 0.30, "rescue": 0.36},
-	6: {"clear": 1.15, "score": 0.45, "collect": 0.42, "rescue": 0.82},
+	3: {"clear": 0.30, "score": 0.20, "collect": 0.25, "rescue": 0.25, "friend": 0.3},
+	4: {"clear": 0.40, "score": 0.20, "collect": 0.28, "rescue": 0.25, "friend": 0.3},
+	5: {"clear": 0.67, "score": 0.18, "collect": 0.30, "rescue": 0.36, "friend": 0.4},
+	6: {"clear": 1.15, "score": 0.45, "collect": 0.42, "rescue": 0.82, "friend": 0.6},
 }
 const SLACK_EASY := 1.15 # formula fallback: budget multiplier at level 1
 const SLACK_HARD := 0.62 # ...and at level 300
@@ -52,7 +66,22 @@ const HINTS := {
 
 
 static func world_of(level: int) -> int:
-	return clampi((level - 1) / PER_WORLD, 0, 9)
+	return clampi((level - 1) / PER_WORLD, 0, MAX_LEVEL / PER_WORLD - 1)
+
+
+static func is_generated(n: int) -> bool:
+	return n > HAND_LEVELS
+
+
+## Difficulty level a generated level borrows its parameters from: each
+## chapter ramps from mid-game (~120) to late-game (~300), so no two
+## neighbouring chapters feel the same and every chapter ends on a peak.
+static func effective_level(n: int) -> int:
+	if n <= HAND_LEVELS:
+		return n
+	var ch := (n - 1) / PER_WORLD
+	var p := (n - 1) % PER_WORLD
+	return mini(HAND_LEVELS, 120 + p * 5 + (ch % 4) * 10)
 
 
 static func is_boss(n: int) -> bool:
@@ -62,6 +91,19 @@ static func is_boss(n: int) -> bool:
 static func clear_needs_cache() -> void:
 	_needs = {}
 	_needs_loaded = false
+	_gen = {}
+	_gen_loaded = false
+
+
+## Calibration of a generated level: {v (variant), need, seed, proof}.
+static func gen_cal(n: int) -> Dictionary:
+	if not _gen_loaded:
+		_gen_loaded = true
+		if FileAccess.file_exists(GEN_PATH):
+			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(GEN_PATH))
+			if parsed is Dictionary:
+				_gen = parsed
+	return _gen.get(str(n), {})
 
 
 static func _cal(n: int) -> Dictionary:
@@ -87,26 +129,30 @@ static func target_need(n: int, objective: String) -> float:
 ## also picks the seed variant whose measured difficulty best fits the curve).
 static func generate(n: int, uncalibrated: bool = false, variant: int = -1) -> Dictionary:
 	n = clampi(n, 1, MAX_LEVEL)
-	var cal: Dictionary = {} if uncalibrated else _cal(n)
+	var gen := is_generated(n)
+	var cal: Dictionary = {} if uncalibrated or gen else _cal(n)
+	var gcal: Dictionary = gen_cal(n) if gen and not uncalibrated else {}
 	if variant < 0:
-		variant = int(cal.get("variant", 0))
+		variant = int(cal.get("variant", gcal.get("v", 0)))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = n * 7919 + 104729 + variant * 15485863
-	var prog := clampf((n - 1) / 299.0, 0.0, 1.0)
+	# e: difficulty level the parameters come from (= n for the hand levels)
+	var e := effective_level(n)
+	var prog := clampf((e - 1) / 299.0, 0.0, 1.0)
 	var boss := is_boss(n)
 	# sawtooth within each block of ten: ramps up to the boss, then a breather
 	var wave := float((n - 1) % 10) / 9.0
 
 	var colors := 3
-	if n > 6:
+	if e > 6:
 		colors = 4
-	if n > 30:
+	if e > 30:
 		colors = 5
-	if n > 150:
+	if e > 150:
 		colors = 6
 
-	var two_barriers := n >= 130 and n % 2 == 0
-	var rows := clampi(4 + n / 14, 4, 9)
+	var two_barriers := e >= 130 and n % 2 == 0
+	var rows := clampi(4 + e / 14, 4, 9)
 	if boss:
 		rows = mini(rows + 1, 10)
 	if two_barriers:
@@ -117,7 +163,7 @@ static func generate(n: int, uncalibrated: bool = false, variant: int = -1) -> D
 	# formations unlock gradually: full rows first, then more shapes
 	var pattern := 0
 	if n > 3:
-		pattern = rng.randi_range(0, mini(PATTERN_COUNT - 1, 1 + n / 8))
+		pattern = rng.randi_range(0, mini(PATTERN_COUNT - 1, 1 + e / 8))
 	var cluster := lerpf(0.62, 0.30, prog) - (0.06 if boss else 0.0) + (0.06 if n % 10 == 1 else 0.0)
 	if colors == 6:
 		cluster = maxf(cluster, 0.42) # six colours already make groups rare
@@ -158,9 +204,11 @@ static func generate(n: int, uncalibrated: bool = false, variant: int = -1) -> D
 		if k.y >= 1:
 			inner.append(k)
 	_shuffle(inner, rng)
-	var stones := mini(2 + (n - 25) / 18, 12) if n >= 25 else 0
-	var bombs := mini(1 + (n - 15) / 50, 4) if n >= 15 else 0
-	var bolts := mini(1 + (n - 35) / 70, 3) if n >= 35 else 0
+	var stones := mini(2 + (e - 25) / 18, 12) if e >= 25 else 0
+	var bombs := mini(1 + (e - 15) / 50, 4) if e >= 15 else 0
+	var bolts := mini(1 + (e - 35) / 70, 3) if e >= 35 else 0
+	if gen:
+		stones = mini(stones, 6) # generated boards keep stones moderate
 	var idx := 0
 	var budget := maxi(0, inner.size() - 8)
 	for i in stones:
@@ -177,9 +225,47 @@ static func generate(n: int, uncalibrated: bool = false, variant: int = -1) -> D
 			sp[inner[idx]] = GC.Sp.LIGHTNING
 			idx += 1
 
+	# ---- the chapter's trapped friend: a caged bubble held in the middle of
+	# each chapter finale, well wrapped in bubbles. It can't be matched; clear
+	# what holds it up to drop it (a blast frees it too).
+	# A separate RNG so the hand levels' other choices stay exactly as tuned.
+	var friend := {}
+	if n % PER_WORLD == 0:
+		var frng := RandomNumberGenerator.new()
+		frng.seed = n * 31337 + 7
+		var low: Array[Vector2i] = []
+		var deepest := 0
+		for k in keys:
+			if k.y >= 1 and int(cells[k]) >= 0 and not sp.has(k):
+				deepest = maxi(deepest, k.y)
+		var lo := maxi(1, deepest / 2)
+		var hi := maxi(lo, deepest - 1)
+		var best_nb := -1
+		for k in keys:
+			if k.y < lo or k.y > hi or int(cells[k]) < 0 or sp.has(k):
+				continue
+			var nb := 0
+			for x in GC.neighbor_cells(k):
+				if cells.has(x):
+					nb += 1
+			if nb > best_nb:
+				best_nb = nb
+				low.clear()
+			if nb == best_nb:
+				low.append(k)
+		if not low.is_empty():
+			var at: Vector2i = low[frng.randi_range(0, low.size() - 1)]
+			cells[at] = -1
+			sp[at] = GC.Sp.CAGE
+			var ch := (n - 1) / PER_WORLD
+			friend = Story.friend(ch)
+			friend["chapter"] = ch
+
 	# ---- objective
 	var obj := {"type": "clear"}
-	if colors == 6 and not boss:
+	if not friend.is_empty() and gen:
+		obj = {"type": "friend", "target": 1}
+	elif colors == 6 and not boss:
 		# clearing a whole 6-colour board takes too long; rotate the other goals
 		obj = {"type": ["score", "collect", "rescue"][n % 3]}
 	elif n > 3 and not boss:
@@ -214,7 +300,7 @@ static func generate(n: int, uncalibrated: bool = false, variant: int = -1) -> D
 				if int(cells[k]) >= 0 and not sp.has(k) and k.y >= 1:
 					cand.append(k)
 			cand.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y > b.y)
-			var want := clampi(3 + n / 60, 3, 7)
+			var want := clampi(3 + e / 60, 3, 7)
 			var pool := cand.slice(0, maxi(want * 3, 1))
 			_shuffle(pool, rng)
 			for k in pool:
@@ -229,14 +315,14 @@ static func generate(n: int, uncalibrated: bool = false, variant: int = -1) -> D
 
 	# ---- obstacles that move
 	var blockers: Array = []
-	if n >= 40:
-		blockers.append({"lane": 0, "width": clampf(210.0 - n * 0.25, 140.0, 210.0),
+	if e >= 40:
+		blockers.append({"lane": 0, "width": clampf(210.0 - e * 0.25, 140.0, 210.0),
 				"speed": 0.7 + prog * 1.0, "phase": rng.randf() * TAU})
 	if two_barriers:
 		blockers.append({"lane": 1, "width": 150.0, "speed": 0.9 + prog, "phase": rng.randf() * TAU})
 	var drop_every := 0
-	if n >= 60 and (n % 3 == 0 or boss):
-		drop_every = clampi(9 - (n - 60) / 50, 5, 9)
+	if e >= 60 and (n % 3 == 0 or boss):
+		drop_every = clampi(9 - (e - 60) / 50, 5, 9)
 
 	# ---- moves budget along the curve
 	var need: float = (NEED[colors] as Dictionary)[str(obj["type"])]
@@ -251,6 +337,9 @@ static func generate(n: int, uncalibrated: bool = false, variant: int = -1) -> D
 	if measured > 0:
 		var k := lerpf(CAL_SLACK_EASY, CAL_SLACK_HARD, prog) - wave * 0.05
 		moves = ceili(measured * k + lerpf(6.0, 1.0, prog)) # flat breathing room for new players
+	var gneed := int(gcal.get("need", -1))
+	if gen and gneed > 0:
+		moves = ceili(gneed * GEN_SLACK) + GEN_SPARE
 	moves += stones / 3 + blockers.size() * 2 + (2 if drop_every > 0 else 0)
 	moves = clampi(moves, 10, 75)
 
@@ -262,7 +351,7 @@ static func generate(n: int, uncalibrated: bool = false, variant: int = -1) -> D
 	var out_cells: Array = []
 	for k in keys:
 		out_cells.append([k.x, k.y, int(cells[k]), int(sp.get(k, GC.Sp.NONE)), star.has(k)])
-	return {
+	var out := {
 		"level": n,
 		"variant": variant,
 		"world": world_of(n),
@@ -276,7 +365,12 @@ static func generate(n: int, uncalibrated: bool = false, variant: int = -1) -> D
 		"blockers": blockers,
 		"drop_every": drop_every,
 		"hint": str(HINTS.get(n, "")),
+		"generated": gen,
+		"chapter": (n - 1) / PER_WORLD,
 	}
+	if not friend.is_empty():
+		out["friend"] = friend
+	return out
 
 
 ## Formation shapes. x is the horizontal position in bubble widths (odd rows
@@ -355,6 +449,8 @@ static func objective_text(def: Dictionary) -> String:
 	var o: Dictionary = def["objective"]
 	match str(o["type"]):
 		"clear":
+			if def.has("friend"):
+				return "Clear the board to free %s" % str(def["friend"]["name"])
 			return "Clear all the bubbles"
 		"score":
 			return "Score %d points" % int(o["target"])
@@ -362,4 +458,7 @@ static func objective_text(def: Dictionary) -> String:
 			return "Pop %d %s bubbles" % [int(o["target"]), GC.COLOR_NAMES[int(o["color"])]]
 		"rescue":
 			return "Free all %d stars" % int(o["target"])
+		"friend":
+			var f: Dictionary = def.get("friend", {})
+			return "Drop the cage to free %s" % str(f.get("name", "your friend"))
 	return ""

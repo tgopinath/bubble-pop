@@ -12,6 +12,8 @@ static var _special_tex: Array[Texture2D] = []
 ## Unit-size outlines (radius 1), scaled with draw_set_transform when drawn,
 ## so drawing specials never allocates point arrays.
 static var _unit: Dictionary = {}
+## Which animal friend sits in caged bubbles this level (Story.ANIMALS index).
+static var cage_animal := 0
 
 
 static func color_texture(idx: int) -> Texture2D:
@@ -46,6 +48,8 @@ static func special_texture(sp: int) -> Texture2D:
 				tex = _sphere(Color(0.30, 0.48, 1.0), 1.0, false)
 			GC.Sp.FIRE:
 				tex = _sphere(Color(1.0, 0.36, 0.12), 1.0, false)
+			GC.Sp.CAGE:
+				tex = _sphere(Color(0.98, 0.86, 0.62), 0.9, false)
 			_:
 				tex = _sphere(Color(0.50, 0.52, 0.58), 0.25, false)
 		_cache[key] = tex
@@ -65,7 +69,7 @@ static func texture_for(color_idx: int, sp: int) -> Texture2D:
 static func warm_up() -> void:
 	for i in GC.COLORS.size():
 		color_texture(i)
-	for sp in [GC.Sp.BOMB, GC.Sp.RAINBOW, GC.Sp.LIGHTNING, GC.Sp.FIRE, GC.Sp.STONE]:
+	for sp in [GC.Sp.BOMB, GC.Sp.RAINBOW, GC.Sp.LIGHTNING, GC.Sp.FIRE, GC.Sp.STONE, GC.Sp.CAGE]:
 		special_texture(sp)
 	glow()
 
@@ -167,6 +171,9 @@ static func draw_bubble(ci: CanvasItem, pos: Vector2, radius: float, color_idx: 
 					pos + Vector2(-8, 8) * s, pos + Vector2(2, 18) * s]), cc, 2.5 * s)
 			ci.draw_polyline(PackedVector2Array([pos + Vector2(-4, -4) * s, pos + Vector2(10, -2) * s,
 					pos + Vector2(16, 8) * s]), cc, 2.0 * s)
+		GC.Sp.CAGE:
+			Story.draw_friend(ci, pos, radius * 0.78, cage_animal, alpha)
+			Story.draw_cage(ci, pos, radius, alpha)
 	if star:
 		unit_poly(ci, "star", pos + Vector2(0, 2) * s, radius * 0.50, Color(0.4, 0.25, 0.0, 0.55 * alpha))
 		unit_poly(ci, "star", pos, radius * 0.45, Color(1, 0.86, 0.25, alpha))

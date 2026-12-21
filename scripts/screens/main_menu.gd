@@ -7,6 +7,8 @@ static var _resume_prompted := false
 var _daily_dot: BadgeDot
 var _ach_dot: BadgeDot
 var _event_dot: BadgeDot
+var _story_dot: BadgeDot
+var _home_dot: BadgeDot
 var _interacted := false
 
 
@@ -27,6 +29,8 @@ func _ready() -> void:
 	play.pressed.connect(func() -> void: Router.go("levels"))
 	v.add_child(play)
 	v.add_child(UI.label("Level %d  ·  %d stars" % [GameData.unlocked(), GameData.total_stars()], 28, UI.MUTED))
+	var freed := GameData.friends_freed()
+	v.add_child(UI.label("Playing: %s  ·  %d friend%s rescued" % [GameData.lb_current(), freed, "" if freed == 1 else "s"], 24, UI.MUTED))
 	v.add_child(UI.vspace(26))
 
 	var row := HBoxContainer.new()
@@ -38,6 +42,14 @@ func _ready() -> void:
 	_ach_dot = _item(row, "trophy", "Awards", UI.PURPLE, "achievements")
 	_event_dot = _item(row, "star", "Event", UI.GREEN, "event")
 	_item(row, "gear", "Settings", UI.BLUE, "settings")
+	v.add_child(UI.vspace(10))
+	var row2 := HBoxContainer.new()
+	row2.alignment = BoxContainer.ALIGNMENT_CENTER
+	row2.add_theme_constant_override("separation", 14)
+	v.add_child(row2)
+	_story_dot = _item(row2, "book", "Story", UI.PURPLE, "story")
+	_home_dot = _item(row2, "village", "Home", UI.AMBER, "village")
+	_item(row2, "podium", "Scores", UI.BLUE, "scores")
 	v.add_child(UI.expand())
 	v.add_child(UI.label("v%s  ·  plays offline" % ProjectSettings.get_setting("application/config/version"), 22, UI.MUTED))
 	_refresh_badges()
@@ -79,6 +91,8 @@ func _refresh_badges() -> void:
 	_ach_dot.count = GameData.claimable_achievements()
 	var ev := GameData.event_status()
 	_event_dot.count = 1 if bool(ev["complete"]) and not bool(ev["claimed"]) else 0
+	_home_dot.count = 1 if GameData.home_can_build_any() else 0
+	_story_dot.count = 0
 
 
 ## Offered once per launch when the app was closed in the middle of a level.

@@ -10,14 +10,20 @@ signal achievement_unlocked(title: String)
 const SAVE_PATH := "user://bubblepop_save.json"
 ## v1: plain JSON. v2: "#BUBBLEPOP <version> <md5>" header line + JSON body,
 ## save sequence numbers, backup file, screen-shake setting.
-const SAVE_VERSION := 2
+## v3: 2,100 levels, story progress, home rebuilding, on-device leaderboards.
+const SAVE_VERSION := 3
 const HEADER_TAG := "#BUBBLEPOP"
 const TMP_EXT := ".tmp"
 const BAK_EXT := ".bak"
 const CORRUPT_EXT := ".corrupt"
 const MAX_COINS := 99999999
 const MAX_BOOSTERS := 999
-const MAX_LEVEL := 300
+const MAX_LEVEL := LevelGen.MAX_LEVEL
+## Leaderboards: players on this device (pass-the-phone), rows per table, weeks kept.
+const MAX_PLAYERS := 8
+const MAX_NAME := 14
+const LB_ROWS := 10
+const LB_WEEKS := 8
 const BOOSTER_PRICES := {"bomb": 120, "rainbow": 150, "lightning": 180, "fire": 180}
 const BOOSTER_NAMES := {"bomb": "Bombs", "rainbow": "Rainbows", "lightning": "Lightning", "fire": "Fireballs"}
 const BOOSTER_DESC := {
@@ -62,6 +68,8 @@ var save_path := SAVE_PATH
 ## "new" (no save yet), "ok", "recovered" (from backup/temp) or "reset" (all copies damaged)
 var load_status := "new"
 var saves_written := 0
+## Story cards pop up in levels (tests that drive levels switch this off).
+var story_cards := true
 ## Set by changes that don't save immediately (stats during play); see flush().
 var _dirty := false
 
@@ -93,6 +101,12 @@ func _defaults() -> Dictionary:
 		# in-app purchases: tokens already granted (so a purchase is never
 		# granted twice) and one-time products the player owns
 		"iap": {"granted": [], "owned": []},
+		# story: highest chapter whose opening / closing card has been shown
+		"story": {"intro": -1, "outro": -1},
+		# home rebuilding: steps built per area (Home.AREAS), paid for with stars
+		"home": {},
+		# on-device leaderboards: players, who's playing, per-level and weekly bests
+		"lb": {"players": ["Player 1"], "cur": "Player 1", "levels": {}, "weeks": {}},
 		"settings": {
 			"music": true, "sfx": true, "music_vol": 0.6, "sfx_vol": 0.9,
 			"vibration": true, "colorblind": false, "aim_guide": true, "shake": true,
@@ -176,6 +190,20 @@ func _migrate(d: Dictionary) -> void:
 		if not d.has("created"):
 			d["created"] = Time.get_date_string_from_system()
 		v = 2
+	if v < 3:
+		# v2 -> v3: the level count grows to MAX_LEVEL (the stars array is
+		# padded by _sanitize); story, home and leaderboards start fresh, but a
+		# player already past chapter finales has those story cards marked seen
+		# (they'd otherwise all pop up at once).
+		var st: Variant = d.get("stars")
+		var seen := -1
+		if st is Array:
+			for ch in Story.chapters(300):
+				var fin := Story.finale_level(ch)
+				if fin < (st as Array).size() and _as_int(st[fin], 0) > 0:
+					seen = ch
+		d["story"] = {"intro": seen + 1 if seen >= 0 else -1, "outro": seen}
+		v = 3
 	d["version"] = v
 
 
@@ -256,6 +284,23 @@ func _sanitize() -> void:
 		# keep only the most recent tokens; Play never redelivers old consumed ones
 		iap["granted"] = iap["granted"].slice(-200)
 	data["iap"] = iap
+	var story := {"intro": -1, "outro": -1}
+	var src_st: Variant = data.get("story")
+	if src_st is Dictionary:
+		var top := Story.chapters(MAX_LEVEL) - 1
+		for key in ["intro", "outro"]:
+			story[key] = clampi(_as_int((src_st as Dictionary).get(key), -1), -1, top)
+	data["story"] = story
+	var home := {}
+	var src_h: Variant = data.get("home")
+	if src_h is Dictionary:
+		for a in Home.AREAS:
+			var id := str(a["id"])
+			var n := clampi(_as_int((src_h as Dictionary).get(id), 0), 0, (a["steps"] as Array).size())
+			if n > 0:
+				home[id] = n
+	data["home"] = home
+	data["lb"] = _sanitize_lb(data.get("lb"))
 	var settings: Dictionary = df["settings"]
 	var src_s: Variant = data.get("settings")
 	if src_s is Dictionary:
@@ -440,6 +485,7 @@ func complete_level(level: int, stars: int, score: int) -> int:
 		data["unlocked"] = level + 1
 	add_stat("levels_won", 1)
 	event_level_won(level)
+	lb_record(level, score)
 	add_coins(reward) # also saves
 	return reward
 
@@ -670,6 +716,276 @@ func grant(reward: Dictionary, mult: int = 1) -> void:
 			add_booster(str(k), int(reward[k]) * mult)
 
 
+# ---------------------------------------------------------------- story
+
+## Chapter cards: the opening card shows once per chapter, the closing card
+## once when its friend is freed.
+func story_intro_due(ch: int) -> bool:
+	return story_cards and int(data["story"]["intro"]) < ch
+
+
+func mark_story_intro(ch: int) -> void:
+	if int(data["story"]["intro"]) < ch:
+		data["story"]["intro"] = ch
+		save_game()
+
+
+func story_outro_due(ch: int) -> bool:
+	return story_cards and int(data["story"]["outro"]) < ch and friend_freed(ch)
+
+
+func mark_story_outro(ch: int) -> void:
+	if int(data["story"]["outro"]) < ch:
+		data["story"]["outro"] = ch
+		save_game()
+
+
+## A chapter's friend is free once its finale level has been won.
+func friend_freed(ch: int) -> bool:
+	return stars_for(Story.finale_level(ch)) > 0
+
+
+func friends_freed() -> int:
+	var n := 0
+	for ch in Story.chapters(MAX_LEVEL):
+		if friend_freed(ch):
+			n += 1
+	return n
+
+
+# ---------------------------------------------------------------- home rebuilding
+
+func home_built(area_id: String) -> int:
+	return int((data["home"] as Dictionary).get(area_id, 0))
+
+
+func home_steps_built() -> int:
+	var n := 0
+	for a in Home.AREAS:
+		n += home_built(str(a["id"]))
+	return n
+
+
+func home_stars_spent() -> int:
+	var t := 0
+	for a in Home.AREAS:
+		t += Home.cost_of(str(a["id"]), home_built(str(a["id"])))
+	return t
+
+
+## Stars earned in levels and not yet spent on the home.
+func home_stars() -> int:
+	return maxi(0, total_stars() - home_stars_spent())
+
+
+## The next step of an area as [title, cost], or [] when the area is finished.
+func home_next(area_id: String) -> Array:
+	var a := Home.area(area_id)
+	if a.is_empty():
+		return []
+	var steps: Array = a["steps"]
+	var b := home_built(area_id)
+	return steps[b] if b < steps.size() else []
+
+
+func home_can_build_any() -> bool:
+	for a in Home.AREAS:
+		var nx := home_next(str(a["id"]))
+		if not nx.is_empty() and int(nx[1]) <= home_stars():
+			return true
+	return false
+
+
+## Builds the next step of an area if the player has the stars. Saved at once.
+func home_build(area_id: String) -> bool:
+	var nx := home_next(area_id)
+	if nx.is_empty() or int(nx[1]) > home_stars():
+		return false
+	(data["home"] as Dictionary)[area_id] = home_built(area_id) + 1
+	add_stat("home_steps", 1)
+	save_game()
+	return true
+
+
+# ---------------------------------------------------------------- leaderboards
+## On-device only (no server): family members pass the phone and pick who's
+## playing. Each level keeps everyone's best score; each week keeps everyone's
+## best score per level, and the weekly table ranks the sum.
+
+static func clean_name(raw: String) -> String:
+	var out := ""
+	for ch in raw.strip_edges():
+		if ch.unicode_at(0) >= 32 and ch != "\"" and ch != "\\":
+			out += ch
+	while out.contains("  "):
+		out = out.replace("  ", " ")
+	return out.substr(0, MAX_NAME).strip_edges()
+
+
+func lb_players() -> Array:
+	return (data["lb"]["players"] as Array).duplicate()
+
+
+func lb_current() -> String:
+	return str(data["lb"]["cur"])
+
+
+## Adds a player. Returns "" on success or the reason it was refused.
+func lb_add_player(raw: String) -> String:
+	var name := clean_name(raw)
+	if name.is_empty():
+		return "Type a name first"
+	var players: Array = data["lb"]["players"]
+	for p in players:
+		if str(p).to_lower() == name.to_lower():
+			return "%s is already playing" % name
+	if players.size() >= MAX_PLAYERS:
+		return "Up to %d players" % MAX_PLAYERS
+	players.append(name)
+	data["lb"]["cur"] = name
+	save_game()
+	return ""
+
+
+func lb_set_current(name: String) -> bool:
+	if not (data["lb"]["players"] as Array).has(name):
+		return false
+	data["lb"]["cur"] = name
+	save_game()
+	return true
+
+
+## Removes a player and their scores (at least one player always stays).
+func lb_remove_player(name: String) -> bool:
+	var players: Array = data["lb"]["players"]
+	if not players.has(name) or players.size() <= 1:
+		return false
+	players.erase(name)
+	for lv in (data["lb"]["levels"] as Dictionary).keys():
+		var rows: Array = data["lb"]["levels"][lv]
+		for i in range(rows.size() - 1, -1, -1):
+			if str(rows[i][0]) == name:
+				rows.remove_at(i)
+	for wk in (data["lb"]["weeks"] as Dictionary).keys():
+		(data["lb"]["weeks"][wk] as Dictionary).erase(name)
+	if lb_current() == name:
+		data["lb"]["cur"] = players[0]
+	save_game()
+	return true
+
+
+## Records a winning score for the current player (or `who`). Not saved here:
+## complete_level() saves straight after.
+func lb_record(level: int, score: int, today: String = "", who: String = "") -> void:
+	if today == "":
+		today = Time.get_date_string_from_system()
+	var name := who if who != "" else lb_current()
+	var levels: Dictionary = data["lb"]["levels"]
+	var key := str(level)
+	var rows: Array = levels.get(key, [])
+	var found := false
+	for r in rows:
+		if str(r[0]) == name:
+			found = true
+			if score > int(r[1]):
+				r[1] = score
+				r[2] = today
+	if not found:
+		rows.append([name, score, today])
+	rows.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) > int(b[1]))
+	levels[key] = rows.slice(0, LB_ROWS)
+	var weeks: Dictionary = data["lb"]["weeks"]
+	var wk := str(week_of(today))
+	if not weeks.has(wk):
+		weeks[wk] = {}
+	var mine: Dictionary = (weeks[wk] as Dictionary).get(name, {})
+	mine[key] = maxi(int(mine.get(key, 0)), score)
+	weeks[wk][name] = mine
+	# keep the most recent weeks only
+	var wks: Array = weeks.keys()
+	wks.sort_custom(func(a: String, b: String) -> bool: return int(a) > int(b))
+	for old in wks.slice(LB_WEEKS):
+		weeks.erase(old)
+
+
+## [{name, score, date}] best first.
+func lb_level_table(level: int) -> Array:
+	var out: Array = []
+	for r in (data["lb"]["levels"] as Dictionary).get(str(level), []):
+		out.append({"name": str(r[0]), "score": int(r[1]), "date": str(r[2])})
+	return out
+
+
+## [{name, points, levels}] for the week of `today`: points = the sum of each
+## player's best score on every level they won that week.
+func lb_week_table(today: String = "") -> Array:
+	if today == "":
+		today = Time.get_date_string_from_system()
+	var wk: Dictionary = (data["lb"]["weeks"] as Dictionary).get(str(week_of(today)), {})
+	var out: Array = []
+	for name in wk.keys():
+		var pts := 0
+		for lv in (wk[name] as Dictionary).keys():
+			pts += int(wk[name][lv])
+		out.append({"name": str(name), "points": pts, "levels": (wk[name] as Dictionary).size()})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["points"]) > int(b["points"]) or (int(a["points"]) == int(b["points"]) and str(a["name"]) < str(b["name"])))
+	return out
+
+
+## 1-based place of a player in a level's table, or 0.
+func lb_rank(level: int, name: String = "") -> int:
+	if name == "":
+		name = lb_current()
+	var t := lb_level_table(level)
+	for i in t.size():
+		if str(t[i]["name"]) == name:
+			return i + 1
+	return 0
+
+
+func _sanitize_lb(src: Variant) -> Dictionary:
+	var lb := {"players": [], "cur": "", "levels": {}, "weeks": {}}
+	if src is Dictionary:
+		var s: Dictionary = src
+		if s.get("players") is Array:
+			for p in s["players"]:
+				var n := clean_name(str(p)) if p is String else ""
+				if n != "" and not (lb["players"] as Array).has(n) and (lb["players"] as Array).size() < MAX_PLAYERS:
+					(lb["players"] as Array).append(n)
+		if s.get("levels") is Dictionary:
+			for k in (s["levels"] as Dictionary).keys():
+				var lv := _as_int(k, 0)
+				if lv < 1 or lv > MAX_LEVEL or not s["levels"][k] is Array:
+					continue
+				var rows: Array = []
+				for r in s["levels"][k]:
+					if r is Array and (r as Array).size() >= 3 and r[0] is String:
+						var n := clean_name(str(r[0]))
+						if n != "":
+							rows.append([n, clampi(_as_int(r[1], 0), 0, 100000000), str(r[2]) if _valid_date(str(r[2])) else ""])
+				rows.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) > int(b[1]))
+				if not rows.is_empty():
+					lb["levels"][str(lv)] = rows.slice(0, LB_ROWS)
+		if s.get("weeks") is Dictionary:
+			for wk in (s["weeks"] as Dictionary).keys():
+				if not str(wk).is_valid_int() or not s["weeks"][wk] is Dictionary:
+					continue
+				var wd := {}
+				for n in (s["weeks"][wk] as Dictionary).keys():
+					if not s["weeks"][wk][n] is Dictionary:
+						continue
+					var cn := clean_name(str(n))
+					if cn != "":
+						wd[cn] = _int_dict(s["weeks"][wk][n], 0, 100000000)
+				lb["weeks"][str(int(wk))] = wd
+	if (lb["players"] as Array).is_empty():
+		lb["players"] = ["Player 1"]
+	var cur := clean_name(str((src as Dictionary).get("cur", ""))) if src is Dictionary else ""
+	lb["cur"] = cur if (lb["players"] as Array).has(cur) else lb["players"][0]
+	return lb
+
+
 # ---------------------------------------------------------------- purchases
 
 func iap_granted(token: String) -> bool:
@@ -697,9 +1013,14 @@ func reset_progress() -> void:
 	var keep: Dictionary = (data["settings"] as Dictionary).duplicate()
 	# purchases are real money: a progress reset never takes them away
 	var keep_iap: Dictionary = (data["iap"] as Dictionary).duplicate(true)
+	# the family's player names stay; their scores go with the progress
+	var keep_players: Array = lb_players()
+	var keep_cur := lb_current()
 	data = _defaults()
 	data["settings"] = keep
 	data["iap"] = keep_iap
+	data["lb"]["players"] = keep_players
+	data["lb"]["cur"] = keep_cur
 	current_level = 1
 	clear_resume()
 	save_game()

@@ -12,7 +12,7 @@ const HIT_DIST := 52.0 # a bit under D, so shots slip through narrow gaps
 const SHOT_SPEED := 2000.0
 const MOVE_BONUS := 20
 
-enum Sp { NONE, BOMB, RAINBOW, LIGHTNING, FIRE, STONE }
+enum Sp { NONE, BOMB, RAINBOW, LIGHTNING, FIRE, STONE, CAGE }
 
 const COLORS := [
 	Color(1.0, 0.30, 0.37), # ruby

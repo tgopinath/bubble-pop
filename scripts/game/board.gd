@@ -117,6 +117,8 @@ func clear_all() -> void:
 func load_level(def: Dictionary) -> void:
 	clear_all()
 	top_y = start_top
+	if def.has("friend"):
+		BubbleArt.cage_animal = int(def["friend"]["animal"])
 	for e in def["cells"]:
 		var a: Array = e
 		add_bubble(Vector2i(int(a[0]), int(a[1])), int(a[2]), int(a[3]), bool(a[4]))
@@ -274,6 +276,15 @@ func count_stars() -> int:
 	var n := 0
 	for b in grid.values():
 		if b.star:
+			n += 1
+	return n
+
+
+## Caged friends still on the board (the "friend" goal is met at zero).
+func count_cages() -> int:
+	var n := 0
+	for b in grid.values():
+		if b.sp == GC.Sp.CAGE:
 			n += 1
 	return n
 

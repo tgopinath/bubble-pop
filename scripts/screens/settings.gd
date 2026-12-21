@@ -107,7 +107,7 @@ func _confirm_reset() -> void:
 
 func _about() -> void:
 	var m := Modal.open(self, "Bubble Pop")
-	m.add_text("Aim, match and pop your way through 300 levels.", 28, UI.TEXT)
+	m.add_text("Aim, match and pop your way through 2,100 levels and free the animal friends of Thenkoodu.", 28, UI.TEXT)
 	m.add_text("All bubble art, icons, sound effects and music are original and generated in code.", 24, UI.MUTED)
 	m.add_text("Font: Fredoka by The Fredoka Project Authors, SIL Open Font License 1.1.", 24, UI.MUTED)
 	m.add_text("Made with Godot Engine (MIT licence).", 24, UI.MUTED)

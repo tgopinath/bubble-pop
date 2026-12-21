@@ -147,5 +147,22 @@ func _draw() -> void:
 			BubbleArt.draw_bubble(self, c, s * 0.46, -1, GC.Sp.LIGHTNING)
 		"fire":
 			BubbleArt.draw_bubble(self, c, s * 0.46, -1, GC.Sp.FIRE)
+		"book":
+			_fill(c, s, [Vector2(-0.38, -0.26), Vector2(-0.03, -0.2), Vector2(-0.03, 0.32), Vector2(-0.38, 0.26)], col)
+			_fill(c, s, [Vector2(0.38, -0.26), Vector2(0.03, -0.2), Vector2(0.03, 0.32), Vector2(0.38, 0.26)], col)
+			for i in 3:
+				_line(c, s, [Vector2(-0.3, -0.12 + i * 0.12), Vector2(-0.1, -0.09 + i * 0.12)], dark, w * 0.35)
+				_line(c, s, [Vector2(0.1, -0.09 + i * 0.12), Vector2(0.3, -0.12 + i * 0.12)], dark, w * 0.35)
+		"podium":
+			draw_rect(Rect2(c + Vector2(-0.13, -0.12) * s, Vector2(0.26, 0.44) * s), col)
+			draw_rect(Rect2(c + Vector2(-0.4, 0.04) * s, Vector2(0.25, 0.28) * s), col)
+			draw_rect(Rect2(c + Vector2(0.15, 0.12) * s, Vector2(0.25, 0.2) * s), col)
+			BubbleArt.unit_poly(self, "star", c + Vector2(0, -0.28) * s, s * 0.13, col)
+		"village":
+			_fill(c, s, [Vector2(-0.42, 0.02), Vector2(-0.18, -0.3), Vector2(0.06, 0.02)], col)
+			draw_rect(Rect2(c + Vector2(-0.36, 0.0) * s, Vector2(0.36, 0.32) * s), col)
+			draw_rect(Rect2(c + Vector2(-0.24, 0.12) * s, Vector2(0.12, 0.2) * s), dark)
+			draw_line(c + Vector2(0.26, 0.32) * s, c + Vector2(0.26, -0.12) * s, col, w * 0.7)
+			draw_circle(c + Vector2(0.26, -0.18) * s, s * 0.16, col)
 		_:
 			draw_circle(c, s * 0.3, col)

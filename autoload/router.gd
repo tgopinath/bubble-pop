@@ -12,6 +12,9 @@ const SCENES := {
 	"daily": "res://scenes/daily_rewards.tscn",
 	"achievements": "res://scenes/achievements.tscn",
 	"event": "res://scenes/event.tscn",
+	"village": "res://scenes/village.tscn",
+	"story": "res://scenes/story.tscn",
+	"scores": "res://scenes/scores.tscn",
 }
 ## Screens a secondary screen (shop, daily, achievements) can return to.
 const HUBS := ["menu", "levels"]
@@ -68,6 +71,14 @@ func go(key: String) -> void:
 	await tw2.finished
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_busy = false
+
+
+## Rebuilds the current screen in place (no fade), e.g. turning a map page.
+func reload_current() -> void:
+	if _busy:
+		return
+	modal_stack.clear()
+	get_tree().reload_current_scene()
 
 
 ## Background track for a screen: gameplay has its own, the splash is silent.
