@@ -31,6 +31,11 @@ func _ready() -> void:
 	v.add_child(UI.label("Level %d  ·  %d stars" % [GameData.unlocked(), GameData.total_stars()], 28, UI.MUTED))
 	var freed := GameData.friends_freed()
 	v.add_child(UI.label("Playing: %s  ·  %d friend%s rescued" % [GameData.lb_current(), freed, "" if freed == 1 else "s"], 24, UI.MUTED))
+	var friends := UI.button("PLAY WITH FRIENDS", UI.BLUE, Vector2(440, 92), 30, "friends")
+	friends.name = "PlayWithFriends"
+	friends.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	friends.pressed.connect(func() -> void: Router.go("party"))
+	v.add_child(friends)
 	v.add_child(UI.vspace(26))
 
 	var row := HBoxContainer.new()

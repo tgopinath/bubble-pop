@@ -15,6 +15,8 @@ const SCENES := {
 	"village": "res://scenes/village.tscn",
 	"story": "res://scenes/story.tscn",
 	"scores": "res://scenes/scores.tscn",
+	"party": "res://scenes/party.tscn",
+	"party_results": "res://scenes/party_results.tscn",
 }
 ## Screens a secondary screen (shop, daily, achievements) can return to.
 const HUBS := ["menu", "levels"]

@@ -24,6 +24,7 @@ var hud: GameHUD
 var overlay: CanvasLayer
 var fx: FX
 var resumed := false # this run was restored from a saved snapshot
+var party: Party = null # "Play with friends": the match this turn belongs to
 var _snap: Dictionary = {} # state at the start of the current turn
 
 var queue: Array[Dictionary] = []
@@ -58,7 +59,13 @@ var right_wall := 0.0
 func _ready() -> void:
 	rng.randomize()
 	level = GameData.current_level
-	def = LevelGen.generate(level)
+	if Party.current != null and not Party.current.is_over():
+		party = Party.current
+		level = party.level
+		def = party.board_def()
+		rng.seed = party.board_seed # every player gets the same opening shots
+	else:
+		def = LevelGen.generate(level)
 	var vr := get_viewport_rect().size
 	vw = vr.x
 	vh = vr.y
@@ -100,6 +107,10 @@ func _build() -> void:
 	hud.pause_pressed.connect(_pause)
 	hud.swap_pressed.connect(swap)
 	hud.booster_pressed.connect(use_booster)
+	if party:
+		# a fair contest: no power bubbles, the player's name in their colour
+		hud.hide_boosters()
+		hud.set_title(party.player_name(party.current_index()).to_upper(), party.player_color(party.current_index()))
 
 	overlay = CanvasLayer.new()
 	overlay.layer = 10
@@ -119,6 +130,11 @@ func _start_level() -> void:
 		_spawn_blocker(info)
 	queue.clear()
 	_refill_queue()
+	if party:
+		_sync_shooter()
+		_update_hud()
+		_show_party_handoff()
+		return
 	var snap := GameData.load_resume()
 	if int(snap.get("level", 0)) == level:
 		resumed = _restore(snap)
@@ -636,6 +652,8 @@ func _objective_met() -> bool:
 			return board.count_stars() == 0
 		"friend":
 			return board.count_cages() == 0 or board.count_colored() == 0
+		"party":
+			return board.count_colored() == 0
 	return false
 
 
@@ -675,6 +693,9 @@ func _objective_line() -> String:
 		"friend":
 			var nm := str(def.get("friend", {}).get("name", "friend"))
 			return "Free %s  ·  %s" % [nm, "free!" if board.count_cages() == 0 else "drop the cage"]
+		"party":
+			var lead := party.leader_score() if party else 0
+			return "Score  %d" % score if lead == 0 else "Score  %d  ·  to beat %d" % [score, lead]
 	return ""
 
 
@@ -690,7 +711,7 @@ func _update_hud() -> void:
 
 ## Loads a power bubble in front of the queue (the current shot moves to "next").
 func use_booster(kind: String) -> bool:
-	if state != St.AIM or not BOOSTER_SP.has(kind):
+	if party or state != St.AIM or not BOOSTER_SP.has(kind):
 		return false
 	if int(queue[0]["sp"]) != GC.Sp.NONE:
 		Router.toast("A power bubble is already loaded")
@@ -733,6 +754,9 @@ func _offer_booster(kind: String) -> void:
 # ---------------------------------------------------------------- end of level
 
 func _win() -> void:
+	if party:
+		_party_turn_over("cleared")
+		return
 	state = St.DONE
 	GameData.clear_resume()
 	var bonus := moves * GC.MOVE_BONUS
@@ -756,6 +780,9 @@ func _win() -> void:
 
 
 func _fail(reason: String) -> void:
+	if party:
+		_party_turn_over(reason)
+		return
 	state = St.DONE
 	GameData.clear_resume()
 	GameData.flush() # keep this level's stats even though nothing was won
@@ -850,6 +877,9 @@ func _show_intro() -> void:
 func _pause() -> void:
 	if state == St.DONE or get_tree().paused:
 		return
+	if party:
+		_party_pause()
+		return
 	get_tree().paused = true
 	aiming = false
 	shooter.show_path = false
@@ -896,6 +926,8 @@ func on_app_paused() -> void:
 ## Records the board between turns. It is only written to disk when the app
 ## goes to the background or closes, so normal play costs no extra writes.
 func _take_snapshot() -> void:
+	if party:
+		return # a friends match is short and played together: nothing to resume
 	var cells: Array = []
 	for c in board.grid.keys():
 		var b: Bubble = board.grid[c]
@@ -979,3 +1011,82 @@ func _show_resume_intro() -> void:
 		if state == St.INTRO:
 			state = St.AIM
 			_take_snapshot())
+
+
+# ---------------------------------------------------------------- play with friends
+
+## Before each turn: hide the board behind a "pass the phone" card so the
+## next player takes over deliberately (and the last one can't fire by accident).
+func _show_party_handoff() -> void:
+	state = St.INTRO
+	var i := party.current_index()
+	var m := Modal.open(overlay, "", false)
+	m.back_action = _party_quit_confirm
+	m.add_text("Turn %d of %d" % [party.turn + 1, party.players.size()], 26, UI.MUTED)
+	var name_lbl := UI.label(party.player_name(i), 58, party.player_color(i), HORIZONTAL_ALIGNMENT_CENTER, 10)
+	name_lbl.name = "TurnName"
+	m.box.add_child(name_lbl)
+	m.add_text("Pass the phone to %s" % party.player_name(i) if party.turn > 0 else "%s goes first" % party.player_name(i), 30, UI.TEXT)
+	m.add_text("%d shots  ·  same board for everyone" % party.shots, 26, UI.MUTED)
+	if party.leader_score() > 0:
+		m.add_text("Score to beat: %d" % party.leader_score(), 30, UI.GOLD)
+	var go := m.add_button("I'm %s, start!" % party.player_name(i), UI.GREEN, m.close, "play")
+	go.name = "StartTurn"
+	m.closed.connect(func() -> void:
+		if state == St.INTRO:
+			state = St.AIM)
+
+
+## A turn ends when the board is cleared, the shots run out or the bubbles
+## reach the line. Clearing early pays the unused shots as a bonus.
+func _party_turn_over(reason: String) -> void:
+	state = St.DONE
+	var cleared := reason == "cleared"
+	var bonus := 0
+	if cleared:
+		bonus = moves * GC.MOVE_BONUS
+		score += bonus
+		fx.confetti(60)
+		Audio.play("win")
+	else:
+		Audio.play("lose" if reason == "danger" else "pop")
+	_update_hud()
+	var i := party.current_index()
+	party.record_turn(score, shots, cleared)
+	await UI.wait(self, 0.8)
+	var m := Modal.open(overlay, "", false)
+	m.back_action = _party_quit_confirm
+	m.add_text(party.player_name(i), 46, party.player_color(i))
+	var why := {"cleared": "Board cleared!", "moves": "Out of shots", "danger": "The bubbles reached the line"}
+	m.add_text(str(why.get(reason, "")), 28, UI.MUTED)
+	m.add_text("%d points" % score, 48, UI.GOLD)
+	if bonus > 0:
+		m.add_text("includes %d for unused shots" % bonus, 24, UI.MUTED)
+	var nxt := party.current_index()
+	if nxt >= 0:
+		var b := m.add_button("Pass to %s" % party.player_name(nxt), UI.GREEN, func() -> void: Router.go("game"), "next")
+		b.name = "NextTurn"
+	else:
+		var b := m.add_button("See Results", UI.GREEN, func() -> void: Router.go("party_results"), "trophy")
+		b.name = "NextTurn"
+
+
+func _party_pause() -> void:
+	get_tree().paused = true
+	aiming = false
+	shooter.show_path = false
+	var m := Modal.open(overlay, "Paused", false)
+	m.back_action = func() -> void: _resume(m)
+	m.add_text("%s's turn  ·  %d shots left" % [party.player_name(party.current_index()), moves], 28, UI.MUTED)
+	m.add_button("Resume", UI.GREEN, func() -> void: _resume(m), "play")
+	m.add_button("End Match", UI.GREY, _party_quit_confirm, "home")
+
+
+func _party_quit_confirm() -> void:
+	var c := Modal.open(overlay, "End the match?")
+	c.add_text("Scores from this match won't be kept.", 28, UI.MUTED)
+	var row := c.add_row()
+	c.add_row_button(row, "Keep Playing", UI.GREEN, c.close)
+	c.add_row_button(row, "End", UI.RED, func() -> void:
+		Party.current = null
+		Router.go("party"))

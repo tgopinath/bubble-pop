@@ -24,6 +24,7 @@ const MAX_PLAYERS := 8
 const MAX_NAME := 14
 const LB_ROWS := 10
 const LB_WEEKS := 8
+const LB_WIN_NAMES := 24 # friends-match tally keeps this many names
 const BOOSTER_PRICES := {"bomb": 120, "rainbow": 150, "lightning": 180, "fire": 180}
 const BOOSTER_NAMES := {"bomb": "Bombs", "rainbow": "Rainbows", "lightning": "Lightning", "fire": "Fireballs"}
 const BOOSTER_DESC := {
@@ -106,7 +107,8 @@ func _defaults() -> Dictionary:
 		# home rebuilding: steps built per area (Home.AREAS), paid for with stars
 		"home": {},
 		# on-device leaderboards: players, who's playing, per-level and weekly bests
-		"lb": {"players": ["Player 1"], "cur": "Player 1", "levels": {}, "weeks": {}},
+		# ... and "Play with friends" match wins and matches played, by name
+		"lb": {"players": ["Player 1"], "cur": "Player 1", "levels": {}, "weeks": {}, "wins": {}},
 		"settings": {
 			"music": true, "sfx": true, "music_vol": 0.6, "sfx_vol": 0.9,
 			"vibration": true, "colorblind": false, "aim_guide": true, "shake": true,
@@ -868,6 +870,7 @@ func lb_remove_player(name: String) -> bool:
 				rows.remove_at(i)
 	for wk in (data["lb"]["weeks"] as Dictionary).keys():
 		(data["lb"]["weeks"][wk] as Dictionary).erase(name)
+	(data["lb"]["wins"] as Dictionary).erase(name)
 	if lb_current() == name:
 		data["lb"]["cur"] = players[0]
 	save_game()
@@ -944,8 +947,57 @@ func lb_rank(level: int, name: String = "") -> int:
 	return 0
 
 
+## "Play with friends": records a finished match. Every player gets a match
+## played; the winners (several on a full tie) get a win. Saved straight away.
+func lb_record_match(names: Array, winners: Array) -> void:
+	var wins: Dictionary = data["lb"]["wins"]
+	for raw in names:
+		var n := clean_name(str(raw))
+		if n == "":
+			continue
+		var w: Array = wins.get(n, [0, 0])
+		w[1] = int(w[1]) + 1
+		if winners.has(raw) or winners.has(n):
+			w[0] = int(w[0]) + 1
+		wins[n] = w
+	data["lb"]["wins"] = _trim_wins(wins)
+	save_game()
+
+
+## [{name, wins, played}] most wins first (then fewest matches, then name).
+func lb_wins_table() -> Array:
+	var out: Array = []
+	var wins: Dictionary = data["lb"]["wins"]
+	for n in wins.keys():
+		out.append({"name": str(n), "wins": int(wins[n][0]), "played": int(wins[n][1])})
+	out.sort_custom(_wins_before)
+	return out
+
+
+static func _wins_before(a: Dictionary, b: Dictionary) -> bool:
+	if int(a["wins"]) != int(b["wins"]):
+		return int(a["wins"]) > int(b["wins"])
+	if int(a["played"]) != int(b["played"]):
+		return int(a["played"]) < int(b["played"])
+	return str(a["name"]) < str(b["name"])
+
+
+## Keeps the LB_WIN_NAMES names with the most wins.
+static func _trim_wins(wins: Dictionary) -> Dictionary:
+	if wins.size() <= LB_WIN_NAMES:
+		return wins
+	var rows: Array = []
+	for n in wins.keys():
+		rows.append({"name": str(n), "wins": int(wins[n][0]), "played": int(wins[n][1])})
+	rows.sort_custom(_wins_before)
+	var out := {}
+	for r in rows.slice(0, LB_WIN_NAMES):
+		out[r["name"]] = [r["wins"], r["played"]]
+	return out
+
+
 func _sanitize_lb(src: Variant) -> Dictionary:
-	var lb := {"players": [], "cur": "", "levels": {}, "weeks": {}}
+	var lb := {"players": [], "cur": "", "levels": {}, "weeks": {}, "wins": {}}
 	if src is Dictionary:
 		var s: Dictionary = src
 		if s.get("players") is Array:
@@ -979,6 +1031,17 @@ func _sanitize_lb(src: Variant) -> Dictionary:
 					if cn != "":
 						wd[cn] = _int_dict(s["weeks"][wk][n], 0, 100000000)
 				lb["weeks"][str(int(wk))] = wd
+		if s.get("wins") is Dictionary:
+			var wins := {}
+			for n in (s["wins"] as Dictionary).keys():
+				var e: Variant = s["wins"][n]
+				var cn := clean_name(str(n)) if n is String else ""
+				if cn == "" or not e is Array or (e as Array).size() < 2:
+					continue
+				var played := clampi(_as_int(e[1], 0), 0, 1000000)
+				if played > 0:
+					wins[cn] = [clampi(_as_int(e[0], 0), 0, played), played]
+			lb["wins"] = _trim_wins(wins)
 	if (lb["players"] as Array).is_empty():
 		lb["players"] = ["Player 1"]
 	var cur := clean_name(str((src as Dictionary).get("cur", ""))) if src is Dictionary else ""

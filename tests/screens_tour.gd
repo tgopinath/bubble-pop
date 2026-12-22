@@ -1,7 +1,8 @@
 extends TestBase
 ## Visual check helper: seeds some progress, then visits every screen
 ## (2 s each) so a movie capture shows them all. Also: village, story, scores,
-## and storycard (chapter 2's opening card).
+## storycard (chapter 2's opening card), party (Play with Friends setup),
+## party_turn (the pass-the-phone card) and party_results.
 ## Extra args: scroll=1 scrolls the screen to the bottom; buy=<product> makes a
 ## test-store purchase on the shop (shows the thank-you dialog).
 
@@ -33,6 +34,16 @@ func _ready() -> void:
 		if key == "preview":
 			var lv: Node = await goto("levels")
 			lv._choose(36)
+		elif key == "party_results" or key == "party_turn":
+			# a finished 4-player friends match, or Ravi's turn on its board
+			var pm := Party.create(["Asha", "Ravi", "Meena", "Kavin"], [0, 1, 2, 3], 15, 2026)
+			pm.record_turn(1840, 15, false)
+			if key == "party_results":
+				pm.record_turn(2310, 11, true)
+				pm.record_turn(960, 15, false)
+				pm.record_turn(1840, 15, false)
+			Party.current = pm
+			await goto("game" if key == "party_turn" else key)
 		elif key == "storycard":
 			var sb: Node = await goto("story")
 			StoryCard.intro(sb, 1)

@@ -3,13 +3,14 @@ extends Control
 ## then compare this week's points or the best scores on any level.
 ## Everything is stored in the local save; there is no server.
 
-var mode := "week" # or "level"
+var mode := "week" # or "level", or "friends" (Play with Friends match wins)
 var level := 1
 var _who: Label
 var _table: VBoxContainer
 var _title: Label
 var _week_btn: AnimButton
 var _level_btn: AnimButton
+var _friends_btn: AnimButton
 var _nav: HBoxContainer
 
 
@@ -42,6 +43,11 @@ func _ready() -> void:
 	_level_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_level_btn.pressed.connect(func() -> void: show_mode("level"))
 	tabs.add_child(_level_btn)
+	_friends_btn = UI.button("Friends", UI.GREY, Vector2(0, 76), 28)
+	_friends_btn.name = "FriendsTab"
+	_friends_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_friends_btn.pressed.connect(func() -> void: show_mode("friends"))
+	tabs.add_child(_friends_btn)
 	v.add_child(tabs)
 
 	_nav = HBoxContainer.new()
@@ -74,6 +80,7 @@ func show_mode(m: String) -> void:
 	mode = m
 	UI._style_button(_week_btn, UI.GREEN if mode == "week" else UI.GREY, 30)
 	UI._style_button(_level_btn, UI.GREEN if mode == "level" else UI.GREY, 30)
+	UI._style_button(_friends_btn, UI.GREEN if mode == "friends" else UI.GREY, 30)
 	_refresh()
 
 
@@ -89,6 +96,11 @@ func rows() -> Array:
 		var t := GameData.lb_week_table()
 		for i in t.size():
 			out.append([i + 1, t[i]["name"], "%d pts  ·  %d lv" % [t[i]["points"], t[i]["levels"]]])
+	elif mode == "friends":
+		var t := GameData.lb_wins_table()
+		for i in t.size():
+			var w := int(t[i]["wins"])
+			out.append([i + 1, t[i]["name"], "%d win%s  ·  %d played" % [w, "" if w == 1 else "s", t[i]["played"]]])
 	else:
 		var t := GameData.lb_level_table(level)
 		for i in t.size():
@@ -104,8 +116,10 @@ func _refresh() -> void:
 		ch.queue_free()
 	var r := rows()
 	if r.is_empty():
-		_table.add_child(UI.wrap_label("No scores yet. Win a level to get on the board!" if mode == "level"
-				else "No wins this week yet. Every level won this week adds its best score.", 26, UI.MUTED, 560.0))
+		var empty := {"level": "No scores yet. Win a level to get on the board!",
+				"week": "No wins this week yet. Every level won this week adds its best score.",
+				"friends": "No friends matches yet. Tap Play with Friends on the menu: 2 to 4 players, one phone."}
+		_table.add_child(UI.wrap_label(str(empty[mode]), 26, UI.MUTED, 560.0))
 		return
 	for row in r:
 		var me := str(row[1]) == GameData.lb_current()

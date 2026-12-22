@@ -164,5 +164,11 @@ func _draw() -> void:
 			draw_rect(Rect2(c + Vector2(-0.24, 0.12) * s, Vector2(0.12, 0.2) * s), dark)
 			draw_line(c + Vector2(0.26, 0.32) * s, c + Vector2(0.26, -0.12) * s, col, w * 0.7)
 			draw_circle(c + Vector2(0.26, -0.18) * s, s * 0.16, col)
+		"friends":
+			# two heads and shoulders, one behind the other
+			draw_circle(c + Vector2(0.15, -0.17) * s, s * 0.13, Color(col, 0.75))
+			_fill(c, s, [Vector2(-0.04, 0.3), Vector2(-0.02, 0.06), Vector2(0.15, 0.0), Vector2(0.32, 0.06), Vector2(0.36, 0.3)], Color(col, 0.75))
+			draw_circle(c + Vector2(-0.12, -0.1) * s, s * 0.15, col)
+			_fill(c, s, [Vector2(-0.38, 0.36), Vector2(-0.34, 0.12), Vector2(-0.12, 0.05), Vector2(0.1, 0.12), Vector2(0.14, 0.36)], col)
 		_:
 			draw_circle(c, s * 0.3, col)

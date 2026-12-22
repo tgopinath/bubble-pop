@@ -15,6 +15,7 @@ var moves_badge: MovesBadge
 var bar: StarBar
 var ceil_lbl: Label
 var _count_lbls := {}
+var _booster_btns: Array = []
 
 
 class MovesBadge extends Control:
@@ -160,7 +161,21 @@ func build(level: int, st: float, vw: float, launcher: Vector2, next_offset: Vec
 		badge.add_child(cl)
 		b.add_child(badge)
 		_count_lbls[kind] = cl
+		_booster_btns.append(b)
 	refresh_boosters()
+
+
+## Friends matches: no power bubbles.
+func hide_boosters() -> void:
+	for b in _booster_btns:
+		(b as Control).visible = false
+
+
+## Replaces "LEVEL n" with e.g. the name of the player whose turn it is.
+func set_title(text: String, col: Color) -> void:
+	level_lbl.text = text
+	level_lbl.add_theme_color_override("font_color", col)
+	level_lbl.add_theme_font_size_override("font_size", 28)
 
 
 func set_moves(m: int) -> void:

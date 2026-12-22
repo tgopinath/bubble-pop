@@ -20,6 +20,7 @@ A premium bubble shooter for Android, built with **Godot 4.7** and **GDScript** 
 | 12 | Home rebuilding (25 build steps paid with stars) | ✅ Done, tested (not yet in an APK) |
 | 13 | 2,100 levels (1,800 generated, each proven clearable) | ✅ Done, tested (not yet in an APK) |
 | 14 | On-device leaderboards (per level and weekly, pass-the-phone players) | ✅ Done, tested (not yet in an APK) |
+| 15 | Play with Friends: 2-4 players, one phone, same board, results and match wins | ✅ Done, tested (not yet in an APK) |
 
 There are **no ads** of any kind: no ad SDKs, ad slots or placeholders. Coins are earned by playing (level wins, achievements, daily rewards) and can also be bought as optional coin packs and power-bubble bundles through Google Play (Phase 8).
 
@@ -49,9 +50,10 @@ godot --headless --path . res://tests/story_test.tscn
 godot --headless --path . res://tests/home_test.tscn
 godot --headless --path . res://tests/levels_test.tscn        # ~30 s: replays all 1,800 proofs
 godot --headless --path . res://tests/leaderboard_test.tscn
+godot --headless --path . res://tests/party_test.tscn
 ```
 
-Or all of them: `for t in phase1 phase2 phase3 phase4 phase5 phase6 phase7 phase8 phase9 resume event story home levels leaderboard; do godot --headless --path . res://tests/${t}_test.tscn || echo "$t FAILED"; done`
+Or all of them: `for t in phase1 phase2 phase3 phase4 phase5 phase6 phase7 phase8 phase9 resume event story home levels leaderboard party; do godot --headless --path . res://tests/${t}_test.tscn || echo "$t FAILED"; done`
 
 The exit code is 0 when every check passes. Tests use a throwaway save (`user://test_save.json`), never your real progress.
 
@@ -81,9 +83,11 @@ The exit code is 0 when every check passes. Tests use a throwaway save (`user://
 
 * **Leaderboards** (28 checks, `leaderboard_test`): players (trimmed and cleaned names, no duplicates, up to 8, switch, remove), level tables (best per player, ranks), weekly tables (sum of each player's best per level, a new week starts empty, 8 weeks kept), save round trip and junk data cleaned, Reset Progress keeps names but clears scores. The screen's tabs, adding a player from the screen, a refused duplicate, and the "#1 on this level" line on the level-complete card.
 
+* **Play with Friends** (69 checks, `party_test`): lineup rules (2-4 players, names, no shared name or colour), the same seed giving the same board from the hand levels (never a cage finale, no barriers or dropping ceiling), turn order from any first player and the rotation on a rematch, scoring (unused shots paid when the board is cleared, clamping), the ranking (score, then clearing in fewer shots, full ties share a place, two winners on a tie for first), the wins tally (saved, cleaned, capped, removed with a player, cleared by Reset Progress). Then the real screens: menu button, setup (prefilled names, 4 rows, colour cycling, a refused duplicate), three turns with handoff cards, no boosters, identical first shots, the score to beat, results, the win on Scores · Friends, Rematch, and the setup and results fitting 360×640 and a 768×1024 tablet.
+
 * **Phase 9** (17 checks): GL Compatibility and ETC2/ASTC. The bubble pool is reused across reloads, drops and shots. The particle pool is capped and never adds nodes, and a full pool updates within a frame. Board bubbles, the board and the effects layer stop processing when idle. Aiming for 120 frames creates no objects. Effects scale down after sustained slow frames. Node count stays flat across level restarts, and on the level map only the current one of 300 nodes animates.
 
-To see every menu screen with sample progress: `godot --path . res://tests/screens_tour.tscn -- screen=shop` (or `menu`, `levels`, `daily`, `achievements`, `settings`, `preview`, `village`, `story`, `scores`, `storycard`).
+To see every menu screen with sample progress: `godot --path . res://tests/screens_tour.tscn -- screen=shop` (or `menu`, `levels`, `daily`, `achievements`, `settings`, `preview`, `village`, `story`, `scores`, `storycard`, `party`, `party_turn`, `party_results`).
 
 To look at a level, record a quick tour (aims, loads a bomb, fires):
 
@@ -112,12 +116,14 @@ scripts/game/        Gameplay
   level_check.gd     Headless solver/checker: bot player, proof record + replay
   story.gd           Story text, chapters, seasons, friends, friend + cage drawing
   home.gd            Home rebuilding steps and the vector home scene
+  party.gd           Play with Friends match: lineup checks, seeded board, turn order, ranking
   fx.gd              Pooled effects: sparks, confetti, shockwaves, lightning beam, flash, score popups, combo banner
   game.gd            Gameplay state machine: aim → fly → resolve → win/lose
 scripts/ui/          Reusable UI kit: UI factory, AnimButton, Icon, Modal, NavyBackground, BubbleLogo,
                      StarRow, ToggleSwitch, CoinPill, LevelNode, BadgeDot
 scripts/screens/     splash, main_menu, level_select, settings, shop, daily_rewards, achievements,
-                     event, story (story book), village (home), scores (leaderboards)
+                     event, story (story book), village (home), scores (leaderboards),
+                     party (Play with Friends setup), party_results
 assets/              Optional drop-in overrides (see below)
 tests/               Integration tests, run as scenes
 ```
@@ -173,7 +179,8 @@ Tap one to load it in place of your current shot (the current shot moves to "nex
 | Achievements | 15 goals with progress bars and coin rewards |
 | Story | The story book: every chapter reached, its season and friend (caged or free); tap Read to replay its cards |
 | Home | Spend stars on Kayal's home: 25 build steps over five areas, drawn as a little village scene that fills in |
-| Scores | On-device leaderboards: who's playing, This Week and By Level tables |
+| Scores | On-device leaderboards: who's playing, This Week, By Level and Friends (match wins) tables |
+| Play with Friends | 2-4 players on one phone, each with a name and colour, 10/15/20 shots each, then a turn each and the results |
 | Settings | Music and sound toggles with volume, vibration, screen shake, full aim guide, colour-blind symbols, reset progress, about and credits |
 
 ## Story: the bubble storm of Thenkoodu
@@ -184,6 +191,17 @@ An original story (no characters from other games). A wild bubble storm has swep
 * **The rescue level**: every chapter's last level (30, 60, ... 2,100) holds the friend in a **caged bubble**. A cage can't be matched: clear what holds it up so it drops (a bomb blast frees it too). On the hand levels the goal stays "clear the board" (the cage falls with it); on generated finales the goal is **"Drop the cage to free <name>"**, and the level is won the moment the cage falls.
 * **Story cards**: a chapter's opening card (season, the trapped friend, where they were seen; chapter 1 adds the prologue) shows before its first level, once. Its closing card shows after the finale is won for the first time. The **Story** screen replays them.
 * **All art is drawn in code** (`Story.draw_friend`, `Story.draw_cage`): simple vector faces, ears, beaks and trunks, and wooden cage bars over a bubble.
+
+## Play with Friends
+
+Local pass-and-play for 2-4 people on one phone (no server, works offline). Tap **Play with Friends** on the main menu, set each player's name and colour, pick 10, 15 or 20 shots, and pass the phone round.
+
+* **Everyone plays the same board.** One seed picks a hand-made level (12-150, never a chapter finale) and the opening shots; each player starts from that same fresh board with the same number of shots. A "pass the phone" card names whoever is next and shows the score to beat.
+* **A turn ends** when the shots run out, the bubbles reach the line, or the board is cleared (unused shots then score 20 each). Barriers, the dropping ceiling and power bubbles are switched off, so only aim counts.
+* **Results**: highest score wins; on equal scores, clearing the board in fewer shots ranks higher; a full tie shares the place. **Rematch** deals a new board and the next player goes first.
+* **Leaderboard**: every match adds a match played for each player and a win for the winner(s), shown on **Scores · Friends**. Party scores are kept out of the level and weekly tables, which compare full levels played with boosters.
+
+Why the same board rather than taking turns on one shared board: on a shared board each shot changes what the next player gets, so one player can set up a big drop that another player cashes in, and the last player gets whatever is left. Separate copies of one seeded board give a fair contest from any seat, every turn is a full little game, and the shot limit (about a minute a turn at 15) keeps the wait short.
 
 ## Home rebuilding
 
