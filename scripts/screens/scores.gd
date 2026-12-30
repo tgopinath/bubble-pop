@@ -15,6 +15,7 @@ var _boards_row: HBoxContainer
 var _board_btns := {}
 var _who_card: Control
 var _footer: Label
+var _board_sub: Label
 var level := 1
 var _who: Label
 var _table: VBoxContainer
@@ -77,6 +78,8 @@ func _ready() -> void:
 		_boards_row.add_child(bb)
 		_board_btns[id] = bb
 	v.add_child(_boards_row)
+	_board_sub = UI.label("", 22, UI.MUTED)
+	v.add_child(_board_sub)
 
 	_nav = HBoxContainer.new()
 	_nav.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -177,6 +180,8 @@ func _refresh() -> void:
 	_title.text = "Level %d" % level
 	_who_card.visible = mode != "world"
 	_boards_row.visible = mode == "world"
+	_board_sub.visible = mode == "world"
+	_board_sub.text = str(GlobalBoards.BOARDS[world_board]["sub"])
 	for id in _board_btns:
 		UI._style_button(_board_btns[id], UI.BLUE if id == world_board else UI.CARD_LIGHT, 24)
 	_footer.text = "Everyone's scores  ·  this phone plays as a guest" if mode == "world" else "Saved on this phone only  ·  pass it round the family"

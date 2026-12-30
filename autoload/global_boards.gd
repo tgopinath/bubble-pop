@@ -26,9 +26,9 @@ const TIMEOUT := 10.0
 
 ## Same ids, caps and periods as boards.json on the games site.
 const BOARDS := {
-	"bubble-stars": {"title": "Stars", "unit": "stars", "min": 1, "max": 6300, "periods": ["all"]},
-	"bubble-levels": {"title": "Levels", "unit": "levels", "min": 1, "max": 2100, "periods": ["all"]},
-	"bubble-weekly": {"title": "This Week", "unit": "pts", "min": 1, "max": 5000000, "periods": ["week"]},
+	"bubble-stars": {"title": "Stars", "sub": "Stars won across all 2,100 levels", "unit": "stars", "min": 1, "max": 6300, "periods": ["all"]},
+	"bubble-levels": {"title": "Levels", "sub": "Levels won", "unit": "levels", "min": 1, "max": 2100, "periods": ["all"]},
+	"bubble-weekly": {"title": "Weekly", "sub": "This week: best score on each level won, added up", "unit": "pts", "min": 1, "max": 5000000, "periods": ["week"]},
 }
 const ORDER := ["bubble-weekly", "bubble-stars", "bubble-levels"]
 

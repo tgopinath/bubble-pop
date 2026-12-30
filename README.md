@@ -21,6 +21,7 @@ A premium bubble shooter for Android, built with **Godot 4.7** and **GDScript** 
 | 13 | 2,100 levels (1,800 generated, each proven clearable) | ✅ Done, tested (not yet in an APK) |
 | 14 | On-device leaderboards (per level and weekly, pass-the-phone players) | ✅ Done, tested (not yet in an APK) |
 | 15 | Play with Friends: 2-4 players, one phone, same board, results and match wins | ✅ Done, tested (not yet in an APK) |
+| 16 | Global leaderboards (World tab: weekly points, stars, levels won, on the shared Baniantree boards) | ✅ Done, tested against a fake server (not yet in an APK; not tried against the live server) |
 
 There are **no ads** of any kind: no ad SDKs, ad slots or placeholders. Coins are earned by playing (level wins, achievements, daily rewards) and can also be bought as optional coin packs and power-bubble bundles through Google Play (Phase 8).
 
@@ -51,9 +52,10 @@ godot --headless --path . res://tests/home_test.tscn
 godot --headless --path . res://tests/levels_test.tscn        # ~30 s: replays all 1,800 proofs
 godot --headless --path . res://tests/leaderboard_test.tscn
 godot --headless --path . res://tests/party_test.tscn
+godot --headless --path . res://tests/global_boards_test.tscn
 ```
 
-Or all of them: `for t in phase1 phase2 phase3 phase4 phase5 phase6 phase7 phase8 phase9 resume event story home levels leaderboard party; do godot --headless --path . res://tests/${t}_test.tscn || echo "$t FAILED"; done`
+Or all of them: `for t in phase1 phase2 phase3 phase4 phase5 phase6 phase7 phase8 phase9 resume event story home levels leaderboard party global_boards; do godot --headless --path . res://tests/${t}_test.tscn || echo "$t FAILED"; done`
 
 The exit code is 0 when every check passes. Tests use a throwaway save (`user://test_save.json`), never your real progress.
 
@@ -324,3 +326,9 @@ All bubble art, icons, the logo and the sounds are **generated in code** and ori
 | `assets/fonts/main.ttf` | UI font (currently Fredoka, see LICENSES.md) |
 
 Free sources that fit: [Kenney](https://kenney.nl/assets) (CC0), [OpenGameArt](https://opengameart.org) and [Freesound](https://freesound.org). Check each file's licence and record it in `LICENSES.md`.
+
+## Global leaderboards (World tab)
+
+`autoload/global_boards.gd` puts the phone on the shared Baniantree boards (games.baniantreee.com, defined in that site's `src/data/boards.json`): `bubble-weekly` (this week: the best score on each level won, added up, for the best player on the phone; max 5,000,000), `bubble-stars` (max 6,300) and `bubble-levels` (levels won, max 2,100). It is the web SDK's standalone path in GDScript: an anonymous Firebase guest per install (Auth REST) and Firestore REST reads and writes of `bt_scores/{board}/{period}/{uid}` in the project `gopinath-apps`, with the server timestamp, only when the value beats the guest's best (the Firestore rules check the same). Entries show as "Player" + four letters; family names never leave the phone. It posts on launch and after each level win (never from Play with Friends), skips values already posted and retries after being offline. Headless runs (the tests) never post. The Android export asks for the INTERNET permission for this. `tests/global_boards_test.tscn` (36 checks) runs it against a fake server; `tests/world_tour.tscn` saves screenshots of the World tab (`godot --path . --resolution 360x780 res://tests/world_tour.tscn -- out=<dir>`).
+
+Before release: the web API key must accept calls from the Android app (if it is restricted to websites, add an Android key or app restriction in the Firebase project), and Anonymous sign-in must stay enabled.
