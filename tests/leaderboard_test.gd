@@ -69,7 +69,7 @@ func _weekly() -> void:
 			p1 = r
 	ok(not p1.is_empty() and int(p1["points"]) == 1000 + 500 + 2500 and int(p1["levels"]) == 3, "weekly points: each player's best per level, summed (%s)" % str(p1))
 	ok(w[0]["name"] == "Amma" or int(w[0]["points"]) >= int(w[1]["points"]), "weekly table sorted by points")
-	ok(GameData.lb_week_table("2026-12-28").is_empty(), "a new week starts with an empty table")
+	ok(GameData.lb_week_table("2031-01-06").is_empty(), "a new week starts with an empty table")
 	for i in 12:
 		var d := Time.get_date_string_from_unix_time(Time.get_unix_time_from_datetime_string("2027-01-04T00:00:00") + i * 7 * 86400)
 		GameData.lb_record(9, 100 + i, d, "Amma")
