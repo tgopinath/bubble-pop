@@ -489,6 +489,7 @@ func complete_level(level: int, stars: int, score: int) -> int:
 	event_level_won(level)
 	lb_record(level, score)
 	add_coins(reward) # also saves
+	GlobalBoards.level_won() # global boards: stars, levels won, this week's points
 	return reward
 
 

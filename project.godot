@@ -21,6 +21,7 @@ GameData="*res://autoload/game_data.gd"
 Audio="*res://autoload/audio.gd"
 Router="*res://autoload/router.gd"
 Billing="*res://autoload/billing.gd"
+GlobalBoards="*res://autoload/global_boards.gd"
 
 [display]
 

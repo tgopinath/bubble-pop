@@ -1,9 +1,20 @@
 extends Control
 ## On-device leaderboards for pass-the-phone families: pick who's playing,
-## then compare this week's points or the best scores on any level.
-## Everything is stored in the local save; there is no server.
+## then compare this week's points or the best scores on any level. Those are
+## stored in the local save only. The World tab shows the global boards
+## (autoload/global_boards.gd): this week's points, stars and levels won by
+## everyone, with this phone shown as a guest ("Player" + four letters).
 
-var mode := "week" # or "level", or "friends" (Play with Friends match wins)
+var mode := "week" # or "level", "friends" (Play with Friends match wins), "world" (global boards)
+var world_board := "bubble-weekly"
+var world_state := "idle" # loading | ready | offline
+var world_res := {}
+var _world_seq := 0
+var _world_btn: AnimButton
+var _boards_row: HBoxContainer
+var _board_btns := {}
+var _who_card: Control
+var _footer: Label
 var level := 1
 var _who: Label
 var _table: VBoxContainer
@@ -32,6 +43,7 @@ func _ready() -> void:
 	sw.pressed.connect(open_players)
 	wh.add_child(sw)
 	v.add_child(who)
+	_who_card = who
 
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 12)
@@ -48,7 +60,23 @@ func _ready() -> void:
 	_friends_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_friends_btn.pressed.connect(func() -> void: show_mode("friends"))
 	tabs.add_child(_friends_btn)
+	_world_btn = UI.button("World", UI.GREY, Vector2(0, 76), 28)
+	_world_btn.name = "WorldTab"
+	_world_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_world_btn.pressed.connect(func() -> void: show_mode("world"))
+	tabs.add_child(_world_btn)
 	v.add_child(tabs)
+
+	_boards_row = HBoxContainer.new()
+	_boards_row.add_theme_constant_override("separation", 10)
+	for id in GlobalBoards.ORDER:
+		var bb := UI.button(str(GlobalBoards.BOARDS[id]["title"]), UI.CARD_LIGHT, Vector2(0, 64), 24)
+		bb.name = "Board_" + str(id)
+		bb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bb.pressed.connect(func() -> void: show_board(str(id)))
+		_boards_row.add_child(bb)
+		_board_btns[id] = bb
+	v.add_child(_boards_row)
 
 	_nav = HBoxContainer.new()
 	_nav.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -72,7 +100,8 @@ func _ready() -> void:
 	_table.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_table.add_theme_constant_override("separation", 8)
 	scroll.add_child(_table)
-	v.add_child(UI.label("Saved on this phone only  ·  pass it round the family", 22, UI.MUTED))
+	_footer = UI.label("Saved on this phone only  ·  pass it round the family", 22, UI.MUTED)
+	v.add_child(_footer)
 	show_mode("week")
 
 
@@ -81,6 +110,30 @@ func show_mode(m: String) -> void:
 	UI._style_button(_week_btn, UI.GREEN if mode == "week" else UI.GREY, 30)
 	UI._style_button(_level_btn, UI.GREEN if mode == "level" else UI.GREY, 30)
 	UI._style_button(_friends_btn, UI.GREEN if mode == "friends" else UI.GREY, 30)
+	UI._style_button(_world_btn, UI.GREEN if mode == "world" else UI.GREY, 30)
+	if mode == "world":
+		load_world()
+	else:
+		_refresh()
+
+
+func show_board(id: String) -> void:
+	world_board = id
+	load_world()
+
+
+## Loads the selected global board (posting this phone's latest numbers first).
+func load_world() -> void:
+	_world_seq += 1
+	var my := _world_seq
+	world_state = "loading"
+	_refresh()
+	await GlobalBoards.post_progress()
+	var r: Dictionary = await GlobalBoards.top(world_board, 25)
+	if my != _world_seq or not is_inside_tree():
+		return
+	world_res = r
+	world_state = "ready" if r.get("online", false) else "offline"
 	_refresh()
 
 
@@ -96,6 +149,16 @@ func rows() -> Array:
 		var t := GameData.lb_week_table()
 		for i in t.size():
 			out.append([i + 1, t[i]["name"], "%d pts  ·  %d lv" % [t[i]["points"], t[i]["levels"]]])
+	elif mode == "world":
+		if world_state != "ready":
+			return out
+		var mine := false
+		for e in world_res.get("entries", []):
+			out.append([int(e["rank"]), str(e["name"]) + (" (you)" if e["mine"] else ""), GlobalBoards.format_value(world_board, int(e["value"])), bool(e["mine"])])
+			mine = mine or bool(e["mine"])
+		var me: Dictionary = world_res.get("me", {})
+		if not mine and not me.is_empty():
+			out.append([int(me["rank"]), "This phone (you)", GlobalBoards.format_value(world_board, int(me["value"])), true])
 	elif mode == "friends":
 		var t := GameData.lb_wins_table()
 		for i in t.size():
@@ -112,9 +175,23 @@ func _refresh() -> void:
 	_who.text = "Playing: %s" % GameData.lb_current()
 	_nav.visible = mode == "level"
 	_title.text = "Level %d" % level
+	_who_card.visible = mode != "world"
+	_boards_row.visible = mode == "world"
+	for id in _board_btns:
+		UI._style_button(_board_btns[id], UI.BLUE if id == world_board else UI.CARD_LIGHT, 24)
+	_footer.text = "Everyone's scores  ·  this phone plays as a guest" if mode == "world" else "Saved on this phone only  ·  pass it round the family"
 	for ch in _table.get_children():
 		ch.queue_free()
 	var r := rows()
+	if mode == "world" and world_state == "loading":
+		_table.add_child(UI.wrap_label("Loading…", 26, UI.MUTED, 560.0))
+		return
+	if mode == "world" and world_state == "offline":
+		_world_offline()
+		return
+	if r.is_empty() and mode == "world":
+		_table.add_child(UI.wrap_label("No scores yet. Win a level to be the first!", 26, UI.MUTED, 560.0))
+		return
 	if r.is_empty():
 		var empty := {"level": "No scores yet. Win a level to get on the board!",
 				"week": "No wins this week yet. Every level won this week adds its best score.",
@@ -122,7 +199,7 @@ func _refresh() -> void:
 		_table.add_child(UI.wrap_label(str(empty[mode]), 26, UI.MUTED, 560.0))
 		return
 	for row in r:
-		var me := str(row[1]) == GameData.lb_current()
+		var me: bool = bool(row[3]) if row.size() > 3 else str(row[1]) == GameData.lb_current()
 		var card := UI.card(Color(0.16, 0.30, 0.55, 0.95) if me else UI.CARD, 18, 12)
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 12)
@@ -134,6 +211,26 @@ func _refresh() -> void:
 		h.add_child(n)
 		h.add_child(UI.label(str(row[2]), 26, UI.GOLD))
 		_table.add_child(card)
+
+
+## Offline (or the server can't be reached): this phone's number and a retry.
+func _world_offline() -> void:
+	var local := 0
+	for p in GlobalBoards.progress_posts():
+		if p["board"] == world_board:
+			local = int(p["value"])
+	var c := UI.card(UI.CARD, 22, 18)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	c.add_child(box)
+	box.add_child(UI.label("You're offline", 30, UI.TEXT))
+	var line := "This phone: %s. " % GlobalBoards.format_value(world_board, local) if local > 0 else ""
+	box.add_child(UI.wrap_label(line + "Your wins are kept here and post to the world board when you're back online.", 24, UI.MUTED, 520.0))
+	var retry := UI.button("Try Again", UI.BLUE, Vector2(0, 72), 26)
+	retry.name = "Retry"
+	retry.pressed.connect(load_world)
+	box.add_child(retry)
+	_table.add_child(c)
 
 
 ## Who's playing: tap a name to switch, add a new player, or remove one.
