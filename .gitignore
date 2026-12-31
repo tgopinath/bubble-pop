@@ -4,3 +4,6 @@ build/
 !debug.keystore
 export_credentials.cfg
 .DS_Store
+firebase/.build/
+.firebaserc
+*-debug.log

@@ -17,6 +17,10 @@ const SCENES := {
 	"scores": "res://scenes/scores.tscn",
 	"party": "res://scenes/party.tscn",
 	"party_results": "res://scenes/party_results.tscn",
+	"online": "res://scenes/online.tscn",
+	"online_lobby": "res://scenes/online_lobby.tscn",
+	"online_game": "res://scenes/online_game.tscn",
+	"online_results": "res://scenes/online_results.tscn",
 }
 ## Screens a secondary screen (shop, daily, achievements) can return to.
 const HUBS := ["menu", "levels"]
@@ -85,7 +89,7 @@ func reload_current() -> void:
 
 ## Background track for a screen: gameplay has its own, the splash is silent.
 static func music_for(key: String) -> String:
-	if key == "game":
+	if key == "game" or key == "online_game":
 		return "game"
 	return "" if key == "splash" else "menu"
 

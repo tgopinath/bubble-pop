@@ -170,5 +170,26 @@ func _draw() -> void:
 			_fill(c, s, [Vector2(-0.04, 0.3), Vector2(-0.02, 0.06), Vector2(0.15, 0.0), Vector2(0.32, 0.06), Vector2(0.36, 0.3)], Color(col, 0.75))
 			draw_circle(c + Vector2(-0.12, -0.1) * s, s * 0.15, col)
 			_fill(c, s, [Vector2(-0.38, 0.36), Vector2(-0.34, 0.12), Vector2(-0.12, 0.05), Vector2(0.1, 0.12), Vector2(0.14, 0.36)], col)
+		"globe":
+			# a ball with a meridian and two latitude lines: "online"
+			draw_arc(c, s * 0.36, 0.0, TAU, 40, col, w * 0.8, true)
+			draw_line(c + Vector2(-0.36, 0.0) * s, c + Vector2(0.36, 0.0) * s, col, w * 0.6, true)
+			var pts := PackedVector2Array()
+			for k in 25:
+				var t := -PI * 0.5 + PI * k / 24.0
+				pts.append(c + Vector2(cos(t) * 0.16, sin(t) * 0.36) * s)
+			draw_polyline(pts, col, w * 0.6, true)
+			draw_line(c + Vector2(-0.3, -0.19) * s, c + Vector2(0.3, -0.19) * s, Color(col, 0.7), w * 0.45, true)
+			draw_line(c + Vector2(-0.3, 0.19) * s, c + Vector2(0.3, 0.19) * s, Color(col, 0.7), w * 0.45, true)
+		"link":
+			# two chain links
+			for k in [-1.0, 1.0]:
+				var o := c + Vector2(0.13 * k, -0.13 * k) * s
+				var pts := PackedVector2Array()
+				for j in 33:
+					var t := TAU * j / 32.0
+					var v := Vector2(cos(t) * 0.22, sin(t) * 0.11).rotated(-PI / 4.0)
+					pts.append(o + v * s)
+				draw_polyline(pts, col, w * 0.7, true)
 		_:
 			draw_circle(c, s * 0.3, col)

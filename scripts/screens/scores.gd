@@ -166,7 +166,11 @@ func rows() -> Array:
 		var t := GameData.lb_wins_table()
 		for i in t.size():
 			var w := int(t[i]["wins"])
-			out.append([i + 1, t[i]["name"], "%d win%s  ·  %d played" % [w, "" if w == 1 else "s", t[i]["played"]]])
+			var line := "%d win%s  ·  %d played" % [w, "" if w == 1 else "s", t[i]["played"]]
+			var on: Array = Online.online_wins(str(t[i]["name"]))
+			if int(on[1]) > 0:
+				line += "  ·  %d online" % int(on[1])
+			out.append([i + 1, t[i]["name"], line])
 	else:
 		var t := GameData.lb_level_table(level)
 		for i in t.size():
@@ -200,7 +204,7 @@ func _refresh() -> void:
 	if r.is_empty():
 		var empty := {"level": "No scores yet. Win a level to get on the board!",
 				"week": "No wins this week yet. Every level won this week adds its best score.",
-				"friends": "No friends matches yet. Tap Play with Friends on the menu: 2 to 4 players, one phone."}
+				"friends": "No friends matches yet. Tap Play with Friends (one phone) or Play Online (different phones) on the menu."}
 		_table.add_child(UI.wrap_label(str(empty[mode]), 26, UI.MUTED, 560.0))
 		return
 	for row in r:

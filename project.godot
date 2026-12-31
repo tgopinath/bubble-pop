@@ -23,6 +23,7 @@ Router="*res://autoload/router.gd"
 Billing="*res://autoload/billing.gd"
 GlobalBoards="*res://autoload/global_boards.gd"
 AppUpdate="*res://autoload/app_update.gd"
+Online="*res://autoload/online.gd"
 
 [display]
 

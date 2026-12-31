@@ -1,0 +1,150 @@
+    // ── BUBBLE POP (begin)
+    // Online "Play with friends" for Bubble Pop (github.com/tgopinath/bubble-pop).
+    // Only this block belongs to Bubble Pop; scripts/merge-rules.mjs swaps it
+    // into the live rules of gopinath-apps without touching any other app.
+    // Rooms: bp_rooms/{CODE}. Only members read the room (meta, slots and
+    // state are readable to signed-in guests so a code can be checked before
+    // joining). Seats (slots) are write-once and capped by meta/max; moves are
+    // write-once, numbered seq+1, made by the player whose turn it is (or a
+    // skip once their 20 s turn is long over or they left); rooms expire.
+    "bp_rooms": {
+      "$code": {
+        ".read": "auth != null && data.child('players/' + auth.uid).exists() && data.child('meta/expires').val() > now",
+        ".write": "auth != null && (((!data.exists() || data.child('meta/expires').val() < now) && newData.child('meta/host').val() == auth.uid && newData.child('state/phase').val() == 'lobby' && newData.child('state/seq').val() == 0 && newData.child('slots/0').val() == auth.uid && newData.child('players/' + auth.uid + '/slot').val() == 0 && !newData.child('slots/1').exists() && !newData.child('slots/2').exists() && !newData.child('slots/3').exists() && !newData.child('moves').exists() && !newData.child('snap').exists() && !newData.child('race').exists() && !newData.child('react').exists() && !newData.child('next').exists()) || (!newData.exists() && data.child('meta/expires').val() < now))",
+        ".validate": "$code.matches(/^[A-HJ-NP-Z]{6}$/) && newData.hasChildren(['meta', 'slots', 'players', 'state'])",
+        "meta": {
+          ".read": "auth != null",
+          ".validate": "newData.hasChildren(['host', 'mode', 'seed', 'shots', 'max', 'created', 'expires']) && (!data.exists() || data.child('expires').val() < now)",
+          "host": { ".validate": "newData.val() == auth.uid" },
+          "mode": { ".validate": "newData.val() == 'turn' || newData.val() == 'race'" },
+          "seed": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 999999 && newData.val() % 1 == 0" },
+          "shots": { ".validate": "newData.val() == 10 || newData.val() == 15 || newData.val() == 20" },
+          "max": { ".validate": "newData.val() == 2 || newData.val() == 3 || newData.val() == 4" },
+          "created": { ".validate": "newData.val() == now" },
+          "expires": { ".validate": "newData.isNumber() && newData.val() > now + 600000 && newData.val() <= now + 10800000" },
+          "$other": { ".validate": false }
+        },
+        "slots": {
+          ".read": "auth != null",
+          "$slot": {
+            ".write": "auth != null && !data.exists() && newData.val() == auth.uid && root.child('bp_rooms/' + $code + '/state/phase').val() == 'lobby' && root.child('bp_rooms/' + $code + '/meta/expires').val() > now && !root.child('bp_rooms/' + $code + '/players/' + auth.uid).exists() && ($slot == '1' || ($slot == '2' && root.child('bp_rooms/' + $code + '/meta/max').val() >= 3) || ($slot == '3' && root.child('bp_rooms/' + $code + '/meta/max').val() >= 4))",
+            ".validate": "($slot == '0' || $slot == '1' || $slot == '2' || $slot == '3') && newData.isString() && newData.parent().parent().child('players/' + newData.val() + '/slot').val() + '' == $slot"
+          }
+        },
+        "players": {
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid && root.child('bp_rooms/' + $code + '/meta/expires').val() > now && newData.exists() && (data.exists() || newData.parent().parent().child('slots/' + newData.child('slot').val()).val() == $uid)",
+            ".validate": "newData.hasChildren(['slot', 'nk', 'col', 'seen']) && (!data.exists() || newData.child('slot').val() == data.child('slot').val()) && newData.parent().parent().child('slots/' + newData.child('slot').val()).val() == $uid",
+            "slot": { ".validate": "newData.val() == 0 || newData.val() == 1 || newData.val() == 2 || newData.val() == 3" },
+            "nk": {
+              ".validate": "newData.hasChildren(['a', 'b'])",
+              "a": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 30 && newData.val() % 1 == 0" },
+              "b": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 30 && newData.val() % 1 == 0" },
+              "$other": { ".validate": false }
+            },
+            "col": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5 && newData.val() % 1 == 0" },
+            "seen": { ".validate": "newData.val() == now" },
+            "left": { ".validate": "newData.isBoolean()" },
+            "$other": { ".validate": false }
+          }
+        },
+        "state": {
+          ".read": "auth != null",
+          ".write": "auth != null && data.child('phase').val() == 'lobby' && newData.child('phase').val() == 'play' && root.child('bp_rooms/' + $code + '/meta/host').val() == auth.uid && root.child('bp_rooms/' + $code + '/meta/expires').val() > now",
+          ".validate": "newData.hasChildren(['phase', 'seq', 'turn']) && (newData.child('phase').val() == 'lobby' || newData.hasChildren(['n', 'order', 'turnAt', 'startAt']))",
+          "phase": {
+            ".write": "auth != null && root.child('bp_rooms/' + $code + '/players/' + auth.uid).exists() && data.val() == 'play' && newData.val() == 'done' && (root.child('bp_rooms/' + $code + '/meta/mode').val() == 'race' || newData.parent().child('seq').val() == data.parent().child('seq').val() + 1)",
+            ".validate": "newData.val() == 'lobby' || newData.val() == 'play' || newData.val() == 'done'"
+          },
+          "n": { ".validate": "(!data.exists() || newData.val() == data.val()) && newData.isNumber() && newData.val() >= 2 && newData.val() <= 4 && newData.parent().child('order/' + (newData.val() - 1)).exists() && !newData.parent().child('order/' + newData.val()).exists()" },
+          "order": {
+            "$i": { ".validate": "($i == '0' || $i == '1' || $i == '2' || $i == '3') && newData.isString() && root.child('bp_rooms/' + $code + '/players/' + newData.val()).exists() && root.child('bp_rooms/' + $code + '/players/' + newData.val() + '/left').val() != true && (!data.exists() || data.val() == newData.val())" }
+          },
+          "seq": {
+            ".write": "auth != null && root.child('bp_rooms/' + $code + '/players/' + auth.uid).exists() && data.parent().child('phase').val() == 'play' && root.child('bp_rooms/' + $code + '/meta/expires').val() > now",
+            ".validate": "newData.isNumber() && ((newData.parent().child('phase').val() == 'lobby' && newData.val() == 0) || (data.parent().child('phase').val() == 'lobby' && newData.val() == 0) || (data.parent().child('phase').val() == 'play' && newData.val() == data.val() + 1 && newData.parent().parent().child('moves/' + newData.val()).exists() && newData.val() <= data.parent().child('n').val() * root.child('bp_rooms/' + $code + '/meta/shots').val()))"
+          },
+          "turn": {
+            ".write": "auth != null && root.child('bp_rooms/' + $code + '/players/' + auth.uid).exists() && data.parent().child('phase').val() == 'play' && root.child('bp_rooms/' + $code + '/meta/expires').val() > now",
+            ".validate": "newData.isNumber() && ((newData.parent().child('phase').val() == 'lobby' && newData.val() == 0) || (data.parent().child('phase').val() == 'lobby' && newData.val() == 0) || (data.parent().child('phase').val() == 'play' && newData.val() == (data.val() + 1) % data.parent().child('n').val() && newData.parent().child('seq').val() == data.parent().child('seq').val() + 1))"
+          },
+          "turnAt": {
+            ".write": "auth != null && root.child('bp_rooms/' + $code + '/players/' + auth.uid).exists() && data.parent().child('phase').val() == 'play' && root.child('bp_rooms/' + $code + '/meta/expires').val() > now",
+            ".validate": "newData.val() == now && (data.parent().child('phase').val() != 'play' || newData.parent().child('seq').val() == data.parent().child('seq').val() + 1)"
+          },
+          "startAt": { ".validate": "newData.val() == now && data.parent().child('phase').val() == 'lobby'" },
+          "$other": { ".validate": false }
+        },
+        "moves": {
+          "$seq": {
+            ".write": "auth != null && !data.exists() && root.child('bp_rooms/' + $code + '/meta/mode').val() == 'turn' && root.child('bp_rooms/' + $code + '/state/phase').val() == 'play' && root.child('bp_rooms/' + $code + '/meta/expires').val() > now && root.child('bp_rooms/' + $code + '/players/' + auth.uid).exists() && $seq == (root.child('bp_rooms/' + $code + '/state/seq').val() + 1) + '' && newData.parent().parent().child('state/seq').val() + '' == $seq && newData.parent().parent().child('snap/n').val() + '' == $seq && newData.parent().parent().child('state/turn').val() == (root.child('bp_rooms/' + $code + '/state/turn').val() + 1) % root.child('bp_rooms/' + $code + '/state/n').val() && (root.child('bp_rooms/' + $code + '/state/order/' + root.child('bp_rooms/' + $code + '/state/turn').val()).val() == auth.uid || (newData.child('skip').val() == true && (now > root.child('bp_rooms/' + $code + '/state/turnAt').val() + 24000 || root.child('bp_rooms/' + $code + '/players/' + root.child('bp_rooms/' + $code + '/state/order/' + root.child('bp_rooms/' + $code + '/state/turn').val()).val() + '/left').val() == true)))",
+            ".validate": "newData.hasChildren(['by', 'at']) && newData.child('by').val() == auth.uid && (newData.child('skip').val() == true || newData.hasChildren(['a', 'c', 'sw']))",
+            "by": { ".validate": "newData.isString()" },
+            "a": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 4095 && newData.val() % 1 == 0" },
+            "c": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7 && newData.val() % 1 == 0" },
+            "sw": { ".validate": "newData.isBoolean()" },
+            "skip": { ".validate": "newData.isBoolean()" },
+            "h": { ".validate": "newData.isString() && newData.val().length <= 24" },
+            "at": { ".validate": "newData.val() == now" },
+            "$other": { ".validate": false }
+          }
+        },
+        "snap": {
+          ".write": "auth != null && root.child('bp_rooms/' + $code + '/players/' + auth.uid).exists() && root.child('bp_rooms/' + $code + '/state/phase').val() == 'play' && newData.parent().child('state/seq').val() == root.child('bp_rooms/' + $code + '/state/seq').val() + 1",
+          ".validate": "newData.hasChildren(['n', 'b', 's']) && newData.child('n').val() == newData.parent().child('state/seq').val()",
+          "n": { ".validate": "newData.isNumber()" },
+          "b": { ".validate": "newData.isString() && newData.val().length <= 2400" },
+          "s": { ".validate": "newData.isString() && newData.val().length <= 400" },
+          "h": { ".validate": "newData.isString() && newData.val().length <= 24" },
+          "$other": { ".validate": false }
+        },
+        "race": {
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid && root.child('bp_rooms/' + $code + '/players/' + $uid).exists() && root.child('bp_rooms/' + $code + '/meta/mode').val() == 'race' && root.child('bp_rooms/' + $code + '/state/phase').val() == 'play' && root.child('bp_rooms/' + $code + '/meta/expires').val() > now",
+            ".validate": "newData.hasChildren(['score', 'shots', 'left', 'done', 'clear', 'at']) && (!data.exists() || (data.child('done').val() != true && newData.child('shots').val() >= data.child('shots').val()))",
+            "score": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000000 && newData.val() % 1 == 0" },
+            "shots": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= root.child('bp_rooms/' + $code + '/meta/shots').val() && newData.val() % 1 == 0" },
+            "left": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 400 && newData.val() % 1 == 0" },
+            "done": { ".validate": "newData.isBoolean()" },
+            "clear": { ".validate": "newData.isBoolean() && (newData.val() == false || newData.parent().child('done').val() == true)" },
+            "at": { ".validate": "newData.val() == now" },
+            "$other": { ".validate": false }
+          }
+        },
+        "react": {
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid && root.child('bp_rooms/' + $code + '/players/' + $uid).exists() && root.child('bp_rooms/' + $code + '/meta/expires').val() > now",
+            ".validate": "newData.hasChildren(['e', 'at']) && (!data.exists() || now > data.child('at').val() + 1000)",
+            "e": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5 && newData.val() % 1 == 0" },
+            "at": { ".validate": "newData.val() == now" },
+            "$other": { ".validate": false }
+          }
+        },
+        "next": {
+          ".write": "auth != null && !data.exists() && root.child('bp_rooms/' + $code + '/players/' + auth.uid).exists()",
+          ".validate": "newData.isString() && newData.val().matches(/^[A-HJ-NP-Z]{6}$/) && newData.val() != $code"
+        },
+        "$other": { ".validate": false }
+      }
+    },
+    // Invites: a room member asks a friend (someone they played with) to join
+    // the lobby they are in. Only the owner reads or clears their inbox.
+    "bp_inbox": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        "$from": {
+          ".write": "auth != null && ((auth.uid == $from && $from != $uid && newData.exists() && root.child('bp_rooms/' + newData.child('code').val() + '/players/' + auth.uid).exists() && root.child('bp_rooms/' + newData.child('code').val() + '/state/phase').val() == 'lobby') || (auth.uid == $uid && !newData.exists()))",
+          ".validate": "newData.hasChildren(['code', 'nk', 'at'])",
+          "code": { ".validate": "newData.isString() && newData.val().matches(/^[A-HJ-NP-Z]{6}$/)" },
+          "nk": {
+            ".validate": "newData.hasChildren(['a', 'b'])",
+            "a": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 30 && newData.val() % 1 == 0" },
+            "b": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 30 && newData.val() % 1 == 0" },
+            "$other": { ".validate": false }
+          },
+          "at": { ".validate": "newData.val() == now" },
+          "$other": { ".validate": false }
+        }
+      }
+    }
+    // ── BUBBLE POP (end)

@@ -1,0 +1,18 @@
+{
+  // Stand-in for the shared gopinath-apps Realtime Database rules, used only by
+  // the tests. The real file holds other apps' blocks and is never kept here
+  // (this repository is public). scripts/rules/merge-rules.mjs reads the live
+  // rules at deploy time and swaps in only the BUBBLE POP block.
+  "rules": {
+    "otherApp": {
+      "$id": {
+        ".read": "auth != null",
+        ".write": "auth != null && newData.child('owner').val() == auth.uid"
+      }
+    },
+    "anotherApp": {
+      ".read": false,
+      ".write": false
+    }
+  }
+}

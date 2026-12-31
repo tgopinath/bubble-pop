@@ -31,11 +31,21 @@ func _ready() -> void:
 	v.add_child(UI.label("Level %d  ·  %d stars" % [GameData.unlocked(), GameData.total_stars()], 28, UI.MUTED))
 	var freed := GameData.friends_freed()
 	v.add_child(UI.label("Playing: %s  ·  %d friend%s rescued" % [GameData.lb_current(), freed, "" if freed == 1 else "s"], 24, UI.MUTED))
-	var friends := UI.button("PLAY WITH FRIENDS", UI.BLUE, Vector2(440, 92), 30, "friends")
+	# with friends: on this phone, or online (different phones)
+	var fr := HBoxContainer.new()
+	fr.alignment = BoxContainer.ALIGNMENT_CENTER
+	fr.add_theme_constant_override("separation", 14)
+	var friends := UI.button("WITH FRIENDS", UI.BLUE, Vector2(320, 92), 26, "friends")
 	friends.name = "PlayWithFriends"
-	friends.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	friends.tooltip_text = "Pass one phone round: 2-4 players"
 	friends.pressed.connect(func() -> void: Router.go("party"))
-	v.add_child(friends)
+	fr.add_child(friends)
+	var online := UI.button("ONLINE", UI.PURPLE, Vector2(240, 92), 26, "globe")
+	online.name = "PlayOnline"
+	online.tooltip_text = "Friends on their own phones"
+	online.pressed.connect(func() -> void: Router.go("online"))
+	fr.add_child(online)
+	v.add_child(fr)
 	v.add_child(UI.vspace(26))
 
 	var row := HBoxContainer.new()
@@ -56,7 +66,7 @@ func _ready() -> void:
 	_home_dot = _item(row2, "village", "Home", UI.AMBER, "village")
 	_item(row2, "podium", "Scores", UI.BLUE, "scores")
 	v.add_child(UI.expand())
-	v.add_child(UI.label("v%s  ·  plays offline" % ProjectSettings.get_setting("application/config/version"), 22, UI.MUTED))
+	v.add_child(UI.label("v%s  ·  plays offline, online with friends" % ProjectSettings.get_setting("application/config/version"), 22, UI.MUTED))
 	_refresh_badges()
 	# tell the player once if their save had to be repaired at startup
 	if GameData.load_status == "recovered" or GameData.load_status == "reset":
@@ -68,6 +78,11 @@ func _ready() -> void:
 		await UI.wait(self, 0.5)
 		if not _interacted and Router.modal_stack.is_empty() and not Router.is_busy():
 			_resume_prompt(int(snap["level"]), int(snap.get("moves", 0)))
+		return
+	if Online.pending_code != "":
+		# opened from a shared room link (web version): straight to joining it
+		await UI.wait(self, 0.3)
+		Router.go("online")
 		return
 	if bool(GameData.daily_status()["can_claim"]) and not _daily_prompted:
 		_daily_prompted = true

@@ -22,6 +22,7 @@ A premium bubble shooter for Android, built with **Godot 4.7** and **GDScript** 
 | 14 | On-device leaderboards (per level and weekly, pass-the-phone players) | ✅ Done, tested (not yet in an APK) |
 | 15 | Play with Friends: 2-4 players, one phone, same board, results and match wins | ✅ Done, tested (not yet in an APK) |
 | 16 | Global leaderboards (World tab: weekly points, stars, levels won, on the shared Baniantree boards) | ✅ Done, tested against a fake server (not yet in an APK; not tried against the live server) |
+| 17 | Play Online: friends on different phones (Turn battle, Race), rooms with codes and links, friends list, rematch | ✅ Done, tested on the Firebase emulators (rules not deployed, not in an APK) |
 
 There are **no ads** of any kind: no ad SDKs, ad slots or placeholders. Coins are earned by playing (level wins, achievements, daily rewards) and can also be bought as optional coin packs and power-bubble bundles through Google Play (Phase 8).
 
@@ -53,9 +54,10 @@ godot --headless --path . res://tests/levels_test.tscn        # ~30 s: replays a
 godot --headless --path . res://tests/leaderboard_test.tscn
 godot --headless --path . res://tests/party_test.tscn
 godot --headless --path . res://tests/global_boards_test.tscn
+godot --headless --path . res://tests/online_test.tscn
 ```
 
-Or all of them: `for t in phase1 phase2 phase3 phase4 phase5 phase6 phase7 phase8 phase9 resume event story home levels leaderboard party global_boards; do godot --headless --path . res://tests/${t}_test.tscn || echo "$t FAILED"; done`
+Or all of them: `for t in phase1 phase2 phase3 phase4 phase5 phase6 phase7 phase8 phase9 resume event story home levels leaderboard party global_boards online; do godot --headless --path . res://tests/${t}_test.tscn || echo "$t FAILED"; done`
 
 The exit code is 0 when every check passes. Tests use a throwaway save (`user://test_save.json`), never your real progress.
 
@@ -332,3 +334,27 @@ Free sources that fit: [Kenney](https://kenney.nl/assets) (CC0), [OpenGameArt](h
 `autoload/global_boards.gd` puts the phone on the shared Baniantree boards (games.baniantreee.com, defined in that site's `src/data/boards.json`): `bubble-weekly` (this week: the best score on each level won, added up, for the best player on the phone; max 5,000,000), `bubble-stars` (max 6,300) and `bubble-levels` (levels won, max 2,100). It is the web SDK's standalone path in GDScript: an anonymous Firebase guest per install (Auth REST) and Firestore REST reads and writes of `bt_scores/{board}/{period}/{uid}` in the project `gopinath-apps`, with the server timestamp, only when the value beats the guest's best (the Firestore rules check the same). Entries show as "Player" + four letters; family names never leave the phone. It posts on launch and after each level win (never from Play with Friends), skips values already posted and retries after being offline. Headless runs (the tests) never post. The Android export asks for the INTERNET permission for this. `tests/global_boards_test.tscn` (36 checks) runs it against a fake server; `tests/world_tour.tscn` saves screenshots of the World tab (`godot --path . --resolution 360x780 res://tests/world_tour.tscn -- out=<dir>`).
 
 Before release: the web API key must accept calls from the Android app (if it is restricted to websites, add an Android key or app restriction in the Firebase project), and Anonymous sign-in must stay enabled.
+
+## Play Online (friends on different phones)
+
+**Menu → ONLINE.** Everyone gets a generated nickname ("Swift Otter": two words from fixed lists, re-rolled with *New name*) and a colour. One player makes a room (Turn battle or Race, 2-4 players, 10/15/20 shots) and gets a **6-letter code** and a **share link** (`https://bubble-pop-web-ten.vercel.app/?room=CODE`; the web version opens straight into the room, so friends without the APK can join from a browser). Others type the code, paste the link, or accept an invite. The host taps Start.
+
+* **Turn battle**: one shared board, players take turns (20 s timer). Each move is sent as `{angle, colour, swap, seq}` and every phone replays it. A player whose time runs out skips their own turn; if their phone is gone, anyone may skip them after 24 s (or at once if they left). Best score when the shots run out, the board is cleared (+500 to whoever clears it) or the bubbles reach the line.
+* **Race**: everyone plays their own copy of the same seeded board at once (2.5 min max); scores and bubbles left show live. First to clear wins, else the best score.
+* **Kid-safe**: no chat and no typed text anywhere. Names are two word indexes, reactions are six fixed faces (drawn in code), and the database rules refuse anything else.
+* **Friends**: everyone you play online is remembered (record against them, most recent first) and can be invited from the lobby. Online wins go into **Scores · Friends** (rows say how many games were online). **Rematch**: the first player to tap it makes a new room and the others see *Join the rematch*.
+* **Reconnect**: the room is remembered; *Back to game* rejoins it. A phone that comes back replays the moves it missed, or jumps to the latest snapshot when far behind.
+
+**Determinism.** The live game's shot flies frame by frame and its board position depends on the screen, so online play uses `OnlineSim` (`scripts/online/online_sim.gd`): shots are resolved with `Board.simulate` on a board at fixed 720x1280 design coordinates, angles are quantised (`LevelCheck.Q`), the colour RNG is used only for shot colours, and colour picks walk the board in sorted order. Scoring follows game.gd. Every move also carries the board hash after it and the mover writes a full snapshot, so if a phone's maths ever differed by a bit it adopts the snapshot instead of drifting (`TurnMatch`).
+
+**Backend: Firebase Realtime Database over REST** in the shared project `gopinath-apps`, under `bp_rooms` and `bp_inbox` only. Sign-in is an anonymous guest through the Identity Toolkit REST API (its own guest file, `user://online_guest.json`). Live updates come from the REST event stream (Server-Sent Events read with `HTTPClient`), falling back to polling once a second if a stream can't be opened. Plain HTTP works the same on Android and the web export: no plugin, no JavaScript SDK. RTDB was picked over Firestore because its REST API streams, it bills by bandwidth not by read (cheap for small frequent updates), and its rules can check turn order and move numbers within one multi-path write.
+
+Data (`RoomLogic` documents it): `bp_rooms/{CODE}/{meta, slots, players, state, moves, snap, race, react, next}` and `bp_inbox/{uid}/{fromUid}`. Rules (`firebase/bp.rules.jsonc`): only members read a room (meta/slots/state are readable to signed-in guests so a code can be checked); seats are write-once and capped by the room size; nobody joins after the start; only the host starts; a move is write-once, numbered seq+1, comes with the new seq, turn and snapshot, and is made by the player whose turn it is (a skip by others only after 24 s or if that player left); at most players x shots moves; race rows are the player's own and only go forward; reactions are 0-5, one a second; rooms expire after 2 hours (no reads or writes after; anyone may delete or reuse an expired code); invites only from a member of a lobby. Expired rooms are not deleted automatically (no Cloud Functions on this project).
+
+**Tests**
+* `tests/online_test.tscn` (95 checks, no network): replaying the same moves gives the same board after every move (15 matches, 2-4 players), snapshots restore exactly, colour picks ignore insertion order, room state machine and turn order, the turn timer, move payloads, two phones through a pretend server staying identical, hash repair, catch-up, rollback, race standings, nicknames, friends and wins, and the screens fitting 360 px and a tablet.
+* `sh scripts/rules/test-rules.sh`: the splicer (5 tests) and the rules on the emulator (22 tests), with a small stand-in for the shared rules (the real ones are never kept in this public repo). Needs Java 21 (`JAVA_HOME`, default `~/.local/jdk-21/Contents/Home`).
+* `sh tests/e2e/run_e2e.sh`: two headless Godot processes against the Auth + Database emulators play a 2-player Turn battle to the end (the guest drops its connection for one turn, the host skips it, the guest comes back) and must end on the same board hash and winner.
+* `sh tests/e2e/run_tour.sh <dir>`: screenshots at 360 px (lobby, a turn, results, a race) with an in-process friend. `tests/online_bot.tscn` is a headless friend for trying it by hand; the web build talks to the emulators when opened as `http://127.0.0.1:PORT/?emu=1`.
+
+**Deploying the rules** (never deploy a file of this repo directly: the rules are shared with other apps): `node scripts/rules/merge-rules.mjs` reads the live rules with the signed-in Firebase CLI (it writes a temporary `.firebaserc`), swaps in only the BUBBLE POP block between its markers, checks no other app's rules changed, and writes `firebase/.build/database.rules.merged.json` (git-ignored) plus a live backup; then run the rules tests, re-read live to confirm nothing changed, and deploy with the `database:set` command it prints. Anonymous sign-in must stay enabled, and the web API key must accept calls from the Android app.
