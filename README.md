@@ -15,7 +15,7 @@ A premium bubble shooter for Android, built with **Godot 4.7** and **GDScript** 
 | 7 | Save/load and offline | ✅ Done, tested |
 | 8 | Monetization: in-app purchases (no ads) | ✅ Done, tested (store plugin install pending, see below) |
 | 9 | Performance (pooling, budget devices) | ✅ Done, tested |
-| 10 | Testing and Android APK | ✅ Done — signed release APK (v1.2.0) |
+| 10 | Testing and Android APK | ✅ Done — signed release APK (v1.3.0) |
 | 11 | Story and rescue theme (70 chapters, caged animal friends, story cards) | ✅ Done, tested (not yet in an APK) |
 | 12 | Home rebuilding (25 build steps paid with stars) | ✅ Done, tested (not yet in an APK) |
 | 13 | 2,100 levels (1,800 generated, each proven clearable) | ✅ Done, tested (not yet in an APK) |
@@ -300,7 +300,7 @@ List prices are placeholders: in the store build the button shows Google Play's 
 * **Pending payments** (for example cash or bank transfer) grant nothing until they clear. Delivery happens on the next store check, at startup and whenever the app returns to the front. **Restore purchases** in the shop runs the same check.
 * **Reinstalling**: progress is local, so a reinstall starts fresh, but an owned Starter Pack is recognised (it doesn't reappear and isn't granted again).
 * **Reset Progress** resets coins and levels but keeps purchase records.
-* **Backends**: on Android with the plugin installed, real Google Play. Debug builds without it use a **test store**, clearly labelled "no real money", that goes through the same delivery code. A release build without the plugin hides real-money items entirely, so the current v1.2.0 APK simply has no Coins & Packs section.
+* **Backends**: on Android with the plugin installed, real Google Play. Debug builds without it use a **test store**, clearly labelled "no real money", that goes through the same delivery code. A release build without the plugin hides real-money items entirely, so the current v1.3.0 APK simply has no Coins & Packs section.
 
 **To switch on real purchases** (part of the store release):
 1. Install the official plugin [godot-google-play-billing](https://github.com/godot-sdk-integrations/godot-google-play-billing) 3.x into `addons/GodotGooglePlayBilling/` and enable it under Project Settings → Plugins. `autoload/billing.gd` finds its `BillingClient` script automatically.
