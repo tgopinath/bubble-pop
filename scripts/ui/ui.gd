@@ -36,6 +36,7 @@ static func font() -> Font:
 			f.font_names = PackedStringArray(["Nunito", "Fredoka", "Baloo 2", "Varela Round", "Roboto", "Helvetica Neue", "Arial"])
 			f.font_weight = 800
 			_font = f
+		Lang.hook(_font, 0.2)
 	return _font
 
 
@@ -138,12 +139,22 @@ static func _style_button(b: Button, col: Color, radius: int) -> void:
 
 # ---------------------------------------------------------------- widgets
 
+## Font size at which the translated text fits the room the English text had (not under 65 % or 18 px, unless the line is wider than the screen).
+static func fit_size(text: String, size: int, room: float) -> int:
+	if Lang.code == "en" or text == "" or text.contains("\n"):
+		return size
+	var f := font()
+	var w := f.get_string_size(TranslationServer.translate(text), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var most := maxf(room, f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 1.12)
+	return size if w <= most else mini(maxi(mini(size, 18), int(size * maxf(0.65, most / w))), maxi(14, int(size * 640.0 / w)))
+
+
 static func label(text: String, size: int = 30, col: Color = TEXT,
 		align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER, outline: int = 0) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_override("font", font())
-	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_font_size_override("font_size", fit_size(text, size, 118.0))
 	l.add_theme_color_override("font_color", col)
 	l.horizontal_alignment = align
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -156,6 +167,7 @@ static func label(text: String, size: int = 30, col: Color = TEXT,
 
 static func wrap_label(text: String, size: int = 28, col: Color = TEXT, min_width: float = 400.0) -> Label:
 	var l := label(text, size, col)
+	l.add_theme_font_size_override("font_size", size)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size.x = min_width
 	return l
@@ -168,7 +180,8 @@ static func button(text: String, col: Color = GREEN, min_size: Vector2 = Vector2
 	b.custom_minimum_size = min_size
 	_style_button(b, col, 30)
 	b.add_theme_font_override("font", font())
-	b.add_theme_font_size_override("font_size", font_size)
+	var room := font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 30.0 if min_size.x < 1.0 else min_size.x - (font_size * 3.6 if icon != "" else 40.0)
+	b.add_theme_font_size_override("font_size", fit_size(text, font_size, room))
 	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		b.add_theme_color_override(k, Color.WHITE)
 	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.5))

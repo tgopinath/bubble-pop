@@ -49,7 +49,7 @@ class MovesBadge extends Control:
 		var txt := str(moves)
 		f.draw_string_outline(get_canvas_item(), Vector2(0, c.y + 12.0), txt, HORIZONTAL_ALIGNMENT_CENTER, size.x, 46, 8, Color(0, 0, 0, 0.35))
 		f.draw_string(get_canvas_item(), Vector2(0, c.y + 12.0), txt, HORIZONTAL_ALIGNMENT_CENTER, size.x, 46, Color.WHITE)
-		f.draw_string(get_canvas_item(), Vector2(0, c.y + 36.0), "MOVES", HORIZONTAL_ALIGNMENT_CENTER, size.x, 16, Color(1, 1, 1, 0.85))
+		f.draw_string(get_canvas_item(), Vector2(0, c.y + 36.0), tr("MOVES"), HORIZONTAL_ALIGNMENT_CENTER, size.x, 16, Color(1, 1, 1, 0.85))
 
 
 class StarBar extends Control:

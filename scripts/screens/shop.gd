@@ -78,8 +78,8 @@ func _iap_row(id: String) -> PanelContainer:
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_theme_constant_override("separation", 2)
-	var title_row := HBoxContainer.new()
-	title_row.add_theme_constant_override("separation", 10)
+	var title_row := HFlowContainer.new()   # a long translated title sends the tag to the next line
+	title_row.add_theme_constant_override("h_separation", 10)
 	title_row.add_child(UI.label(str(prod["title"]), 30, UI.TEXT, HORIZONTAL_ALIGNMENT_LEFT))
 	if str(prod["tag"]) != "":
 		var tag := PanelContainer.new()

@@ -17,6 +17,7 @@ config/icon="res://icon.svg"
 
 [autoload]
 
+Lang="*res://lang/lang.gd"
 GameData="*res://autoload/game_data.gd"
 Audio="*res://autoload/audio.gd"
 Router="*res://autoload/router.gd"
@@ -45,3 +46,7 @@ renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0.043, 0.082, 0.188, 1)
+
+[internationalization]
+
+rendering/root_node_layout_direction=1

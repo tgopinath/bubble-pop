@@ -26,6 +26,12 @@ func _ready() -> void:
 	_toggle_row(play, "bolt", "Full aim guide", "aim_guide")
 	_toggle_row(play, "eye", "Colour-blind symbols", "colorblind")
 
+	var lang := UI.button(Lang.current_name(), UI.CARD_LIGHT, Vector2(0, 86), 28, "globe")
+	lang.name = "Language"
+	lang.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	lang.pressed.connect(_pick_language)
+	_section(list, "Language").add_child(lang)
+
 	var data := _section(list, "Progress")
 	var reset := UI.button("Reset Progress", UI.RED, Vector2(0, 86), 28, "retry")
 	reset.pressed.connect(_confirm_reset)
@@ -92,6 +98,26 @@ func _slider_row(parent: Control, key: String) -> void:
 		GameData.save_game()
 		Audio.play("click"))
 	parent.add_child(s)
+
+
+## Every language in its own script; picking one redraws the screen in it.
+func _pick_language() -> void:
+	var m := Modal.open(self, "Language")
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	for l in Lang.LANGS:
+		var code: String = l[0]
+		var b := UI.button(l[1], UI.GREEN if code == Lang.code else UI.CARD_LIGHT, Vector2(0, 80), 26)
+		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func() -> void:
+			m.close()
+			Lang.pick(code)
+			Router.go("settings"))
+		grid.add_child(b)
+	m.box.add_child(grid)
 
 
 func _confirm_reset() -> void:

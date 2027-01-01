@@ -115,10 +115,11 @@ static func chapter_intro(ch: int) -> String:
 	var s := season_of(ch)
 	var f := friend(ch)
 	var cycle := ch / SEASONS.size()
-	var lead := "%s (%s) comes to Thenkoodu." % [s["name"], s["en"]] if cycle == 0 \
-		else "%s returns for year %d of the rescue." % [s["name"], cycle + 1]
+	# two sentences on one line: each is translated on its own
+	var lead := TranslationServer.translate("%s (%s) comes to Thenkoodu." % [s["name"], s["en"]] if cycle == 0 \
+		else "%s returns for year %d of the rescue." % [s["name"], cycle + 1])
 	return "%s %s\n\nVillagers have spotted %s, trapped in a bubble cage near %s. Pop a path through %d levels and drop the cage to set %s free!" % [
-		lead, s["line"], friend_label(ch), f["place"], LEVELS_PER_CHAPTER, f["name"]]
+		lead, TranslationServer.translate(s["line"]), friend_label(ch), f["place"], LEVELS_PER_CHAPTER, f["name"]]
 
 
 ## Card shown after the chapter's last level: the friend is home.
